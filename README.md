@@ -1,10 +1,10 @@
-
 # valk-cli
 
-Command line parsing for [Valk](https://valk-lang.dev): options, subcommands, arguments, and the
-help text that goes with them. Purely written in Valk, with no os-package dependencies.
+Command line parsing for [Valk](https://valk-lang.dev): options, subcommands, arguments, tab
+completion, streaming writers, a zero-allocation tokenizer, and the help text that goes with them.
+Purely written in Valk, with no os-package dependencies.
 
-Requires Valk 0.7.0 or newer.
+Requires Valk 0.10.0 or newer.
 
 ## Install
 
@@ -50,8 +50,9 @@ line could not be read.
 The forms every unix tool takes:
 
 ```
---output file      --output=file      -o file      -ofile
---verbose          -v                 -vq          (switches written together)
+--output file      --output=file      -o file      -ofile      -o=file
+--verbose          -v                 -vq          -vvv        (switches, repeatable for counts)
+--no-color                                                     (negatable switches)
 --                 everything after this is a value, `-x` and all
 -                  a value on its own, as tools read it for standard input
 ```
@@ -64,6 +65,8 @@ the required arguments the others left empty, and the rest is handed on in `ctx.
 
 ## Options, switches and arguments
 
+### Positional registration
+
 ```rust
 app.root.flag("verbose", "v", "Say more")                        // --verbose / -v
 app.root.option("output", "o", "Where to write", "out.txt")      // --output <value>, with a default
@@ -71,90 +74,131 @@ app.root.argument("source", "What to read", true)                // <source>, re
 app.root.argument("extra", "More files", false, true)            // [extra...], takes the rest
 ```
 
-An option can also be required, repeatable, limited to a set of values, and read from the
-environment when it is not given:
+### Struct-based registration (recommended for advanced options)
+
+For options with many fields — choices, defaults, environment variables, validators, constraints,
+negatable flags, hidden flags, or completion modes — use `add_flag`, `add_option`, and `add_argument`:
 
 ```rust
-app.root.option("include", "I", "A directory to search", "", "dir", "", false, true)
-app.root.option("mode", "m", "How to run", "fast", "mode", "", false, false, .{ "fast", "slow" })
-app.root.option("token", "t", "The API token", "", "token", "TOOL_TOKEN", true)
-app.root.flag("debug", "d", "Say more", "TOOL_DEBUG")
+app.root.add_flag(cli.Flag {
+    long: "color"
+    help: "Colorize output"
+    env: "TOOL_COLOR"
+    negatable: true               // accepts --color and --no-color
+    global: true
+})
+
+app.root.add_option(cli.Option {
+    long: "mode"
+    short: "m"
+    help: "How to run"
+    default: "fast"
+    placeholder: "mode"
+    env: "TOOL_MODE"
+    choices: .{ "fast", "slow" }
+    conflicts: .{ "quiet" }       // mutually exclusive with --quiet
+    requires: .{ "config" }       // requires --config to be set
+    validate: fn(val: String) !cli.Error {
+        if val.length == 0 : throw .invalid_value("--mode cannot be empty", "")
+    }
+})
+
+app.root.add_argument(cli.Argument {
+    name: "env"
+    help: "Target environment"
+    default: "staging"
+    env: "TOOL_ENV"
+    choices: .{ "dev", "staging", "prod" }
+})
 ```
 
-What is typed wins over the environment, which wins over the default.
+What is typed on the command line wins over the environment (including `--no-*` overriding a
+truthy env var), which wins over the default. Flag environment variables accept `1`, `true`, `yes`,
+and `on` case-insensitively.
+
+`Command.validate()` (also run automatically during `parse()`) validates command trees for
+duplicate names/shorts/aliases, invalid short letters, non-last variadic arguments, required
+arguments after optional ones, defaults outside `choices`, global clashes, and invalid constraint
+targets.
 
 ## Reading what was given
 
 ```rust
-ctx.flag("verbose")            // whether a switch was given
-ctx.has("output")              // whether an option was given a value
+ctx.command                    // the matched Command
+ctx.program                    // argv[0] as typed
+ctx.flag("verbose")            // whether a switch was given (or enabled by env)
+ctx.count("verbose")           // how many times a switch was given (e.g. `-vvv` -> 3)
+ctx.has("output")              // whether an option was given via CLI or env
 ctx.value("output")            // the value, else the environment, else the default
 ctx.values("include")          // every value of a repeatable option
-ctx.int("times", 1) !>         // the value as a number; `invalid_value` when it is not one
-ctx.float("ratio", 1.0) !>
-ctx.arg("source")              // an argument by name
+ctx.int("times", 1) !>         // signed whole number (`invalid_value` on non-number or explicit `""`)
+ctx.uint("port", 8080) !>      // unsigned whole number
+ctx.float("ratio", 1.0) !>     // floating-point number
+ctx.ints("id") !>              // repeatable option values as Array[int]
+ctx.uints("port") !>           // repeatable option values as Array[uint]
+ctx.floats("weight") !>        // repeatable option values as Array[float]
+ctx.has_arg("source")          // whether an argument was given via CLI or env
+ctx.arg("source")              // an argument by name (else env, else default, else fallback)
+ctx.arg_int("count", 0) !>     // typed argument getters
+ctx.arg_uint("count", 0) !>
+ctx.arg_float("scale", 1.0) !>
 ctx.args("extra")              // every value of a variadic argument
 ctx.rest                       // whatever followed `--`
 ```
 
-## Subcommands
+## Subcommands, aliases, hidden items, and hooks
 
 A command holds commands of its own, as deep as you like:
 
 ```rust
 let remote = cli.Command.new("remote", "Work with remotes")
-let add = cli.Command.new("add", "Add a remote")
-add.argument("name", "Its name", true)
-add.argument("url", "Where it lives", true)
-add.on_run(fn(ctx: cli.Context) i32 !cli.Error {
-    println("added " + ctx.arg("name"))
+let remove = cli.Command.new("remove", "Remove a remote")
+remove.alias("rm").with_aliases(.{ "del" })
+remove.argument("name", "Its name", true)
+remove.on_run(fn(ctx: cli.Context) i32 !cli.Error {
+    println("removed " + ctx.arg("name"))
     return 0
 })
-remote.command(add)
+remote.command(remove)
 app.root.command(remote)
 ```
 
-`vcs remote add origin git@example.com:repo.git` then runs that handler, and
-`vcs remote add --help` prints its help. A command with subcommands and no handler of its own
-prints its help and exits 1, which is what a bare `vcs remote` should do.
-
-An option that every command below should accept is marked `global`, the last parameter of
-`flag` and `option`:
-
-```rust
-app.root.flag("verbose", "v", "Print more", "", true)  // global
-```
-
-`vcs -v remote add ...` and `vcs remote add -v ...` then both work, and the handler of
-`remote add` reads it with `ctx.flag("verbose")`. The help of a subcommand lists these under
-"Global options". A command below may not declare the same name or letter again.
+- **Aliases**: `cmd.alias("rm")` / `cmd.with_aliases(.{ "rm", "del" })` work in `find`, parsing,
+  help text (`remove, rm, del`), and typo suggestions.
+- **Hidden items**: set `hidden: true` on `Command`, `Flag`, or `Option` to hide internal or
+  deprecated items from help text, completions, and typo suggestions while still accepting them.
+- **Global options**: mark `global: true` on a `Flag` or `Option` so every subcommand below
+  accepts it (`vcs -v remote rm origin` and `vcs remote rm -v origin`).
+- **Lifecycle hooks**: `cmd.on_before_run(fn(ctx) !Error)` runs top-down from root to leaf before
+  the command handler (ideal for loading `--config` or setting up logging once);
+  `cmd.on_after_run(fn(ctx) !Error)` runs bottom-up from leaf to root for cleanup.
+- **Built-in `help` command**: `app.add_help_command()` adds `mytool help [command...]` with tab
+  completion.
 
 ## Help and errors
 
-`--help` and `-h` print the help of the command they follow; `--version` prints the version.
-Both are added for you; a command that declares `-h` itself, as a `--host` option might, keeps
-the letter, and help is then only `--help`. The help of a command lists its commands, arguments and options with
-their defaults, choices and environment variables.
+`--help` and `-h` print the help of the command they follow; `--version` prints the version on
+the root command when `app.version` is non-empty. A command that declares `-h`, `--help`, or
+`--version` itself keeps them for its own use.
 
-An error names what went wrong, and offers the nearest thing when something was mistyped:
+Commands support rich help sections:
 
-```
-$ greet helo Ada
-error: Unknown command 'helo'. Did you mean 'hello'?
-
-Usage:
-  greet [options] <command>
-
-Run 'greet --help' to see what it takes.
+```rust
+cmd.summary = "One-line summary"
+cmd.description = "Longer multi-line explanation shown under Usage."
+cmd.examples = "mytool build --release\nmytool help build"
+cmd.footer = "See https://example.com for docs."
 ```
 
-Colours follow the terminal: they are off when standard output is a pipe or a file, and when
-`NO_COLOR` is set; `cli.colors = false` turns them
-off by hand. `app.out` and `app.errors` are where the text goes, standard output and standard
-error by default, so a test can collect them in a `ByteBuffer`.
+- `app.help()` and `cli.help_text(cmd, version)` render help as a `String`.
+- `app.colors = false` (or `true`) overrides colours per `App` without mutating global
+  `cli.colors` (great for parallel tests). By default stdout and stderr each follow their own TTY
+  and `NO_COLOR`.
+- `app.help_width = 80` wraps long descriptions cleanly at word boundaries.
+- `app.out` and `app.errors` accept any `io.Writer` (such as a `ByteBuffer`).
 
-Your handler throws `cli.Error` for anything the person typed wrong, which is printed the same
-way as the errors above:
+Your handler throws `cli.Error` for anything the person typed wrong, which is printed with usage
+context:
 
 ```rust
 if times < 1 : throw .invalid_value("--times takes a number above zero", ctx.command.path())
@@ -162,49 +206,88 @@ if times < 1 : throw .invalid_value("--times takes a number above zero", ctx.com
 
 ## Tab completion
 
-`app.add_completion_command()` adds a `completion` command that prints the script for a shell:
+`app.add_completion_command()` adds a `completion` command that prints completion scripts for
+bash, zsh, fish, and PowerShell:
 
 ```sh
 mytool completion bash > /etc/bash_completion.d/mytool
 mytool completion zsh  > ~/.zfunc/_mytool          # a directory on your fpath
 mytool completion fish > ~/.config/fish/completions/mytool.fish
+mytool completion powershell | Out-String | Invoke-Expression
 ```
 
-The script is a few lines that ask the program itself what to offer, through a hidden
-`__complete` command. Nothing about your commands is written into the script, so it never has to
-be regenerated when you add a command, an option or a value — the completions always match the
-program that is installed.
+You can also generate scripts programmatically via `app.completion_script(cli.Shell.bash)` (with
+`cli.Shell.bash`, `cli.Shell.zsh`, `cli.Shell.fish`) or `app.completion_script_for("powershell")`.
 
-Out of the box it completes subcommands, long and short option names, and the values of an
-option that has `choices`, including the `--name=value` form. For values that are only known at
-runtime, give the option or the argument a function:
+Out of the box completion handles subcommands (with summaries as descriptions in zsh, fish, and
+PowerShell), long/short/negatable option names, global options before or after subcommands,
+`choices` on both options and arguments, `--name=value`, UTF-8 short options, and file/directory
+fallback modes (`cli.CompleteMode.default`, `.files`, `.directories`, `.no_files`). For dynamic
+values, attach a completer function:
 
 ```rust
-deploy.option("environment", "e", "Where to deploy to")
 deploy.complete_option("environment", fn(words: Array[String]) Array[String] {
-    return read_environments(words)      // the words typed so far, if they matter
+    return read_environments(words)
 })
-
-deploy.argument("service", "Which service", true)
 deploy.complete_argument("service", fn(words: Array[String]) Array[String] {
     return services_in_the_config()
 })
 ```
 
-Where the program offers nothing, bash and zsh fall back to completing file names, so
-`--output <tab>` behaves as a shell user expects.
+Test completion directly without a shell using `app.complete(words)` or `app.complete_result(words)`.
 
-`app.complete(words)` is the same answer as a value, so what a shell will offer can be asserted
-in a test without a shell:
+## High-performance & low-allocation APIs
+
+Alongside the ergonomic `App` / `Command` / `Context` API, `valk-cli` provides safe, zero-allocation
+and streaming primitives:
+
+### Streaming `*_into` writers
+
+Write help text, usage lines, command paths, and completion scripts directly to any `io.Writer`
+without intermediate `String` allocations:
 
 ```rust
-assert(app.complete(.{ "mytool", "remote", "--" }).contains("--help"))
+cmd.path_into(out)
+cmd.usage_into(out)
+cli.help_text_into(cmd, out, app.version, app.colors, app.help_width)
+app.help_into(out)
+app.completion_script_into(cli.Shell.bash, out)
+app.completion_script_for_into("powershell", out) !>
 ```
+
+### Zero-allocation `cli.Scanner`
+
+For minimal tools, hot-loop dispatchers, or custom parsers, `cli.Scanner` streams POSIX/UTF-8
+tokens (`.long`, `.short`, `.positional`, `.double_dash`) directly over `Array[String]` with zero
+heap allocations and full bounds checking:
+
+```rust
+let scan = cli.Scanner.new(args)
+let verbose = false
+let output = "out.txt"
+
+while true {
+    let tok = scan.next() ?! break
+    match tok {
+        .long("verbose") | .short("v") => {
+            scan.reject_inline_value() !>
+            verbose = true
+        }
+        .long("output") | .short("o") => {
+            output = scan.value() !>
+        }
+        .positional(file) => handle_file(file)
+        .double_dash => {}
+        _ => throw .unknown_flag("Unknown option", "")
+    }
+}
+```
+
+Reuse a scanner across multiple argument lists with `scan.reset(other_args)`.
 
 ## Reading without running
 
-`app.parse(args)` returns the `Context` without running anything, for a program that answers by
-itself or a test that checks what a command line means:
+`app.parse(args)` returns the `Context` without running anything:
 
 ```rust
 let ctx = app.parse(.{ "tool", "--output", "a.txt", "in.txt" }) ! panic("%{E.message}")
@@ -218,9 +301,9 @@ assert(ctx.value("output") == "a.txt")
 | `unknown_flag` | an option the command does not have |
 | `unknown_command` | a subcommand that does not exist |
 | `missing_value` | an option that takes a value was given none |
-| `missing_argument` | a required argument or option was left out |
-| `invalid_value` | not a number where one is expected, or not one of the choices |
-| `usage` | the command line could not be read for another reason |
+| `missing_argument` | a required argument, option, or `requires` dependency was left out |
+| `invalid_value` | not a number where one is expected, not one of the choices, or failed `validate` |
+| `usage` | duplicate option, conflicting options, invalid definition, or other usage error |
 
 ## Development
 
