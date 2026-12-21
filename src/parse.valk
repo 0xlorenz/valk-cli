@@ -10,11 +10,11 @@ fn parse_command_line(root: Command, args: Array[String], has_version: bool (fal
     root.validate() !>
     let command = root
     let index: uint = 1 // the first item is the program itself
-    let program = args.get(0) !? root.name
+    let program = args.get(0) ! root.name
 
     // The subcommand comes before anything that starts with a `-`
     while index < args.length {
-        let word = args.get(index) !? ""
+        let word = args.get(index) ! ""
         if word.length == 0 || word[0] == '-' : break
         let sub = command.find(word)
         if !isset(sub) : break
@@ -27,7 +27,7 @@ fn parse_command_line(root: Command, args: Array[String], has_version: bool (fal
     let only_values = false
 
     while index < args.length {
-        let word = args.get(index++) !? ""
+        let word = args.get(index++) ! ""
 
         if only_values {
             context.rest.append(word)
@@ -49,7 +49,7 @@ fn parse_command_line(root: Command, args: Array[String], has_version: bool (fal
         if word.starts_with("--") {
             let name = word.range(2, word.length - 2)
             let value: ?String = null
-            let equals = name.index_of_byte('=') !? 0
+            let equals = name.index_of_byte('=') ! 0
             if equals > 0 {
                 value = name.range(equals + 1, name.length - equals - 1)
                 name = name.range(0, equals)
@@ -82,7 +82,7 @@ fn parse_command_line(root: Command, args: Array[String], has_version: bool (fal
             if !isset(option) : unknown_flag(command, "--" + name)
             if !isset(value) {
                 if index >= args.length : throw .missing_value("--" + name + " needs a value", command.path())
-                value = args.get(index++) !? ""
+                value = args.get(index++) ! ""
             }
             add_option_value(context, command, option, value) !>
             continue
@@ -135,7 +135,7 @@ fn parse_command_line(root: Command, args: Array[String], has_version: bool (fal
                     at = letters.length
                 } else {
                     if index >= args.length : throw .missing_value("-" + letter + " needs a value", command.path())
-                    value = args.get(index++) !? ""
+                    value = args.get(index++) ! ""
                 }
                 add_option_value(context, command, option, value) !>
             }
@@ -157,7 +157,7 @@ fn parse_command_line(root: Command, args: Array[String], has_version: bool (fal
 
 fn record_flag(context: Context, long: String) {
     context.given_flags.set(long, true)
-    let count = context.flag_counts.get(long) !? 0
+    let count = context.flag_counts.get(long) ! 0
     if count < uint.$max : count += 1
     context.flag_counts.set(long, count)
 }
@@ -239,7 +239,7 @@ fn add_option_value(context: Context, command: Command, option: Option, value: S
             throw attach_command(E, command.path())
         }
     }
-    let values = context.given_options.get(option.long) !? .{}
+    let values = context.given_options.get(option.long) ! .{}
     if values.length > 0 && !option.repeated {
         throw .usage("--" + option.long + " was given more than once", command.path())
     }
@@ -345,7 +345,7 @@ fn fill_arguments(context: Context, command: Command, positional: Array[String])
             }
             let rest = Array[String]{}
             while at < positional.length {
-                let v = positional.get(at++) !? ""
+                let v = positional.get(at++) ! ""
                 validate_argument_value(command, argument, v, "<" + argument.name + ">") !>
                 rest.append(v)
             }
@@ -353,20 +353,20 @@ fn fill_arguments(context: Context, command: Command, positional: Array[String])
             continue
         }
         if from_rest {
-            let v = context.rest.pop_first() !? ""
+            let v = context.rest.pop_first() ! ""
             validate_argument_value(command, argument, v, "<" + argument.name + ">") !>
             context.given_arguments.set(argument.name, Array[String]{ v })
             continue
         }
         if at >= positional.length : break
-        let v = positional.get(at++) !? ""
+        let v = positional.get(at++) ! ""
         validate_argument_value(command, argument, v, "<" + argument.name + ">") !>
         let values = Array[String]{ v }
         context.given_arguments.set(argument.name, values)
     }
 
     if at < positional.length {
-        let extra = positional.get(at) !? ""
+        let extra = positional.get(at) ! ""
         if command.commands.length > 0 : unknown_command(command, extra)
         throw .usage("This command takes no argument '" + extra + "'", command.path())
     }
@@ -559,14 +559,14 @@ fn edit_distance_cp(from: Array[u32], to: Array[u32]) uint {
     let row: uint = 0
     while row < from.length {
         current.set(0, row + 1) _
-        let from_ch = from.get(row) !? 0
+        let from_ch = from.get(row) ! 0
         let column: uint = 0
         while column < to.length {
-            let to_ch = to.get(column) !? 0
+            let to_ch = to.get(column) ! 0
             let cost: uint = from_ch == to_ch ? 0 : 1
-            let deletion = (previous.get(column + 1) !? 0) + 1
-            let insertion = (current.get(column) !? 0) + 1
-            let change = (previous.get(column) !? 0) + cost
+            let deletion = (previous.get(column + 1) ! 0) + 1
+            let insertion = (current.get(column) ! 0) + 1
+            let change = (previous.get(column) ! 0) + cost
             let best = deletion
             if insertion < best : best = insertion
             if change < best : best = change
@@ -578,5 +578,5 @@ fn edit_distance_cp(from: Array[u32], to: Array[u32]) uint {
         current = swap
         row++
     }
-    return previous.get(to.length) !? to.length
+    return previous.get(to.length) ! to.length
 }

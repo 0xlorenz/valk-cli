@@ -46,7 +46,7 @@ test "Completing commands" {
     // A prefix narrows them
     let narrowed = app.complete(line(.{ "re" }))
     assert(narrowed.length == 1)
-    assert((narrowed.get(0) !? "") == "remote")
+    assert((narrowed.get(0) ! "") == "remote")
 
     // Commands under a command
     let under = app.complete(line(.{ "remote", "" }))
@@ -73,7 +73,7 @@ test "Completing options" {
     // A prefix narrows them
     let narrowed = app.complete(line(.{ "--qu" }))
     assert(narrowed.length == 1)
-    assert((narrowed.get(0) !? "") == "--quiet")
+    assert((narrowed.get(0) ! "") == "--quiet")
 
     // A single dash offers the short forms as well
     let dash = app.complete(line(.{ "-" }))
@@ -109,7 +109,7 @@ test "Completing the value of an option" {
     assert(joined.contains("--branch=main"))
     let joined_prefix = app.complete(line(.{ "remote", "add", "--branch=n" }))
     assert(joined_prefix.length == 1)
-    assert((joined_prefix.get(0) !? "") == "--branch=next")
+    assert((joined_prefix.get(0) ! "") == "--branch=next")
 
     // A switch takes no value, so the word after it is a command or an argument again
     let after_flag = app.complete(line(.{ "add", "--all", "" }))
@@ -188,7 +188,7 @@ test "Completing with global flags before subcommands, UTF-8 shorts, and attache
     assert(utf8_vals.contains("dev"))
     assert(utf8_vals.contains("prod"))
     let grouped_utf8 = app.complete(line(.{ "-vé", "p" }))
-    assert(grouped_utf8.length == 1 && (grouped_utf8.get(0) !? "") == "prod")
+    assert(grouped_utf8.length == 1 && (grouped_utf8.get(0) ! "") == "prod")
 
     // Attached short value `-bmain` must NOT treat trailing 'n' as `-n` awaiting a value
     // and must NOT corrupt argument indexing

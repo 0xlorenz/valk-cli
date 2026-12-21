@@ -49,12 +49,12 @@ use valk.io
     /// `args` is what `main` is given, the program path first.
     + fn run(args: Array[String]) i32 {
         // The shells ask what to offer through hidden commands, which are not part of the help
-        let first = args.get(1) !? ""
+        let first = args.get(1) ! ""
         if first == "__complete" || first == "__complete_desc" {
             let words = Array[String]{}
             let i: uint = 2
             while i < args.length {
-                words.append(args.get(i) !? "")
+                words.append(args.get(i) ! "")
                 i++
             }
             if words.length == 0 : words.append(this.root.name)
@@ -190,12 +190,12 @@ use valk.io
             // Find the `help` command token, then walk subcommands after it (excluding the word being completed)
             let i: uint = 1
             while i + 1 < words.length {
-                let w = words.get(i++) !? ""
+                let w = words.get(i++) ! ""
                 if w == name : break
             }
             let target = app.root
             while i + 1 < words.length {
-                let w = words.get(i) !? ""
+                let w = words.get(i) ! ""
                 let sub = target.find(w)
                 if !isset(sub) : return .{}
                 target = sub

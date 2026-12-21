@@ -49,8 +49,8 @@ test "Version scoping and custom help/version handling" {
     }
     assert(!passthrough.help_asked && !passthrough.version_asked)
     assert(passthrough.rest.length == 2)
-    assert((passthrough.rest.get(0) !? "") == "--help")
-    assert((passthrough.rest.get(1) !? "") == "--version")
+    assert((passthrough.rest.get(0) ! "") == "--help")
+    assert((passthrough.rest.get(1) ! "") == "--version")
 }
 
 synctest "Case-insensitive flag environment variables" {

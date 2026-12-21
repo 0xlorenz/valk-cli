@@ -120,7 +120,7 @@
         }
 
         if this.index >= this.args.length : return null
-        let word = this.args.get(this.index++) !? ""
+        let word = this.args.get(this.index++) ! ""
 
         if this.only_values : return .positional(word)
         if word == "--" {
@@ -130,7 +130,7 @@
 
         if word.starts_with("--") {
             let body = word.range(2, word.length - 2)
-            let equals = body.index_of_byte('=') !? 0
+            let equals = body.index_of_byte('=') ! 0
             if equals > 0 {
                 this.last_name = body.range(0, equals)
                 this.inline_val = body.range(equals + 1, body.length - equals - 1)
@@ -178,7 +178,7 @@
             if this.index >= this.args.length {
                 throw .missing_value("--" + this.last_name + " needs a value", command_path)
             }
-            return this.args.get(this.index++) !? ""
+            return this.args.get(this.index++) ! ""
         }
 
         // Short option: check remaining bytes in the short cluster first
@@ -192,6 +192,6 @@
         if this.index >= this.args.length {
             throw .missing_value("-" + this.last_name + " needs a value", command_path)
         }
-        return this.args.get(this.index++) !? ""
+        return this.args.get(this.index++) ! ""
     }
 }

@@ -164,13 +164,13 @@ test "Struct-based registration and typed getters" {
     assert((ctx.float("ratio") ! { assert(false) return }) == 1.5)
 
     let ints = ctx.ints("num") ! { assert(false) return }
-    assert(ints.length == 2 && (ints.get(0) !? 0) == -1 && (ints.get(1) !? 0) == 42)
+    assert(ints.length == 2 && (ints.get(0) ! 0) == -1 && (ints.get(1) ! 0) == 42)
 
     let uints = ctx.uints("unum") ! { assert(false) return }
-    assert(uints.length == 2 && (uints.get(0) !? 9) == 0 && (uints.get(1) !? 0) == 99)
+    assert(uints.length == 2 && (uints.get(0) ! 9) == 0 && (uints.get(1) ! 0) == 99)
 
     let floats = ctx.floats("fnum") ! { assert(false) return }
-    assert(floats.length == 2 && (floats.get(0) !? 0) == 1.5 && (floats.get(1) !? 0) == -2.5)
+    assert(floats.length == 2 && (floats.get(0) ! 0) == 1.5 && (floats.get(1) ! 0) == -2.5)
 
     // Argument defaults + typed argument getters
     assert((ctx.arg_uint("count") ! { assert(false) return }) == 10)

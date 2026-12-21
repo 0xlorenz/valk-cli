@@ -22,7 +22,7 @@ test "Zero-allocation cli.Scanner tokenization" {
     let tokens = Array[String]{}
 
     while true {
-        let tok = scan.next() ?! break
+        let tok = scan.next() ?? break
         match tok {
             .long(name) => {
                 if name == "verbose" {
