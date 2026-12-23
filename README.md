@@ -310,3 +310,7 @@ assert(ctx.value("output") == "a.txt")
 `make test` runs the suite, `make example` builds the example and prints its help, `make lint`
 checks the sources and `make docs` regenerates the API documentation. Override the compiler with
 `make vc=/path/to/valk test`.
+
+## License
+
+[MIT](LICENSE).
