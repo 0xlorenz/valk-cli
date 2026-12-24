@@ -26,6 +26,20 @@
     + mode: CompleteMode (CompleteMode.default)
 }
 
+/// A group of flags or options with shared constraints (mutually exclusive, required one-of, or required together).
++ class OptionGroup {
+    /// Optional descriptive name shown in error messages (e.g. `"output format"`).
+    + name: String ("")
+    /// Long names of flags or options belonging to this group.
+    + members: Array[String] (.{})
+    /// When true, at most one member of the group may be provided.
+    + exclusive: bool (false)
+    /// When true, at least one member of the group must be provided.
+    + required: bool (false)
+    /// When true, if any member is provided then every member must be provided.
+    + all_or_none: bool (false)
+}
+
 /// A switch: `--verbose`, or `-v`. It takes no value, and is either given or not.
 + class Flag {
     /// The long name, written as `--name`.
@@ -46,6 +60,12 @@
     + conflicts: Array[String] (.{})
     /// Long names of flags or options that must also be provided when this flag is given.
     + requires: Array[String] (.{})
+    /// Long names of other flags automatically turned on when this flag is active (unless negated).
+    + implies: Array[String] (.{})
+    /// Deprecation notice; when non-empty, shown in help text and emitted as a warning when used.
+    + deprecated: String ("")
+    /// Optional help section heading under which this flag is grouped.
+    + group: String ("")
 }
 
 /// An option that takes a value: `--output file`, `--output=file`, or `-o file`.
@@ -66,6 +86,8 @@
     + required: bool (false)
     /// Whether it may be given several times, collecting every value.
     + repeated: bool (false)
+    /// Optional separator (e.g. `","`) that splits a single value into multiple values.
+    + delimiter: String ("")
     /// The values the option allows, or empty when anything goes.
     + choices: Array[String] (.{})
     /// Lists the values a shell should offer for this option, given the words typed so far.
@@ -83,6 +105,10 @@
     + requires: Array[String] (.{})
     /// Controls file/directory fallback during shell completion.
     + complete_mode: CompleteMode (CompleteMode.default)
+    /// Deprecation notice; when non-empty, shown in help text and emitted as a warning when used.
+    + deprecated: String ("")
+    /// Optional help section heading under which this option is grouped.
+    + group: String ("")
 }
 
 /// A value that is not written behind a name: `mytool build <target>`.

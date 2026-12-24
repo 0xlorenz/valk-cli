@@ -1,0 +1,328 @@
+use cli
+use valk.core
+
+test "Boolean value parsing and getters" {
+    assert((cli.parse_bool("true") ! { assert(false) return }) == true)
+    assert((cli.parse_bool("TRUE") ! { assert(false) return }) == true)
+    assert((cli.parse_bool("1") ! { assert(false) return }) == true)
+    assert((cli.parse_bool("yes") ! { assert(false) return }) == true)
+    assert((cli.parse_bool("  On ") ! { assert(false) return }) == true)
+
+    assert((cli.parse_bool("false") ! { assert(false) return }) == false)
+    assert((cli.parse_bool("FALSE") ! { assert(false) return }) == false)
+    assert((cli.parse_bool("0") ! { assert(false) return }) == false)
+    assert((cli.parse_bool("no") ! { assert(false) return }) == false)
+    assert((cli.parse_bool("off") ! { assert(false) return }) == false)
+
+    let bad = false
+    cli.parse_bool("maybe") ! { bad = E is .invalid_value }
+    assert(bad)
+    bad = false
+    cli.parse_bool("") ! { bad = E is .invalid_value }
+    assert(bad)
+
+    let app = cli.App.new("tool")
+    app.root.add_option(cli.Option { long: "tls", default: "true" })
+    app.root.add_argument(cli.Argument { name: "enabled", default: "no" })
+
+    let def_ctx = app.parse(.{ "tool" }) ! { assert(false) return }
+    assert((def_ctx.bool("tls") ! { assert(false) return }) == true)
+    assert((def_ctx.arg_bool("enabled", true) ! { assert(false) return }) == false)
+
+    let ctx = app.parse(.{ "tool", "--tls=off", "yes" }) ! { assert(false) return }
+    assert((ctx.bool("tls", true) ! { assert(false) return }) == false)
+    assert((ctx.arg_bool("enabled", false) ! { assert(false) return }) == true)
+
+    let bad_ctx = app.parse(.{ "tool", "--tls=nope", "invalid" }) ! { assert(false) return }
+    let opt_err = false
+    bad_ctx.bool("tls") ! { opt_err = E is .invalid_value && E.message.contains("--tls") }
+    assert(opt_err)
+    let arg_err = false
+    bad_ctx.arg_bool("enabled") ! { arg_err = E is .invalid_value && E.message.contains("<enabled>") }
+    assert(arg_err)
+}
+
+test "Duration parsing and getters" {
+    assert((cli.parse_duration_ns("0") ! { assert(false) return }) == 0)
+    assert((cli.parse_duration_ms("0") ! { assert(false) return }) == 0)
+    assert((cli.parse_duration_ns("250ns") ! { assert(false) return }) == 250)
+    assert((cli.parse_duration_ns("40us") ! { assert(false) return }) == 40_000)
+    assert((cli.parse_duration_ns("40µs") ! { assert(false) return }) == 40_000)
+    assert((cli.parse_duration_ms("500ms") ! { assert(false) return }) == 500)
+    assert((cli.parse_duration_ms("30s") ! { assert(false) return }) == 30_000)
+    assert((cli.parse_duration_ms("1.5s") ! { assert(false) return }) == 1_500)
+    assert((cli.parse_duration_ms("1h30m") ! { assert(false) return }) == 5_400_000)
+    assert((cli.parse_duration_ms("2m 30s 500ms") ! { assert(false) return }) == 150_500)
+    assert((cli.parse_duration_ms("1d") ! { assert(false) return }) == 86_400_000)
+    assert((cli.parse_duration_ms("1w") ! { assert(false) return }) == 604_800_000)
+    assert((cli.parse_duration_ns("0.5ms") ! { assert(false) return }) == 500_000)
+
+    // Sub-millisecond non-zero duration rejected by parse_duration_ms to avoid silent 0 timeout
+    let sub_ms = false
+    cli.parse_duration_ms("500us") ! { sub_ms = E is .invalid_value }
+    assert(sub_ms)
+
+    // Invalid inputs
+    let invalids = Array[String]{ "", "10", "-5s", "5x", "1.2.3s", "s", "99999999999w" }
+    each invalids as bad_val {
+        let failed = false
+        cli.parse_duration_ns(bad_val) ! { failed = E is .invalid_value }
+        assert(failed)
+    }
+
+    let app = cli.App.new("srv")
+    app.root.add_option(cli.Option { long: "timeout", default: "5s" })
+    app.root.add_argument(cli.Argument { name: "delay" })
+
+    let ctx = app.parse(.{ "srv", "--timeout", "2m30s", "250ms" }) ! { assert(false) return }
+    assert((ctx.duration_ms("timeout") ! { assert(false) return }) == 150_000)
+    assert((ctx.duration_ns("timeout") ! { assert(false) return }) == 150_000_000_000)
+    assert((ctx.arg_duration_ms("delay") ! { assert(false) return }) == 250)
+    assert((ctx.arg_duration_ns("delay") ! { assert(false) return }) == 250_000_000)
+
+    let def_ctx = app.parse(.{ "srv" }) ! { assert(false) return }
+    assert((def_ctx.duration_ms("timeout") ! { assert(false) return }) == 5_000)
+    assert((def_ctx.arg_duration_ms("delay", 999) ! { assert(false) return }) == 999)
+}
+
+test "Byte size parsing and getters" {
+    assert((cli.parse_size("0") ! { assert(false) return }) == 0)
+    assert((cli.parse_size("512") ! { assert(false) return }) == 512)
+    assert((cli.parse_size("512B") ! { assert(false) return }) == 512)
+    assert((cli.parse_size("10KB") ! { assert(false) return }) == 10_000)
+    assert((cli.parse_size("10K") ! { assert(false) return }) == 10_240)
+    assert((cli.parse_size("10KiB") ! { assert(false) return }) == 10_240)
+    assert((cli.parse_size("5 MB") ! { assert(false) return }) == 5_000_000)
+    assert((cli.parse_size("5MiB") ! { assert(false) return }) == 5 * 1024 * 1024)
+    assert((cli.parse_size("1.5KB") ! { assert(false) return }) == 1_500)
+    assert((cli.parse_size("1.5KiB") ! { assert(false) return }) == 1_536)
+    assert((cli.parse_size("0.125KiB") ! { assert(false) return }) == 128)
+    assert((cli.parse_size("2GB") ! { assert(false) return }) == 2_000_000_000)
+    assert((cli.parse_size("2GiB") ! { assert(false) return }) == 2 * 1024 * 1024 * 1024)
+    assert((cli.parse_size("1TB") ! { assert(false) return }) == 1_000_000_000_000)
+    assert((cli.parse_size("1TiB") ! { assert(false) return }) == 1024 * 1024 * 1024 * 1024)
+
+    let invalids = Array[String]{ "", "-10KB", "1.5B", "1.5", "10ZB", "MB", "99999999999PB" }
+    each invalids as bad_val {
+        let failed = false
+        cli.parse_size(bad_val) ! { failed = E is .invalid_value }
+        assert(failed)
+    }
+
+    let app = cli.App.new("cache")
+    app.root.add_option(cli.Option { long: "max-mem", default: "64MiB" })
+    app.root.add_argument(cli.Argument { name: "quota" })
+
+    let ctx = app.parse(.{ "cache", "--max-mem", "1.5GB", "512KiB" }) ! { assert(false) return }
+    assert((ctx.size("max-mem") ! { assert(false) return }) == 1_500_000_000)
+    assert((ctx.arg_size("quota") ! { assert(false) return }) == 512 * 1024)
+
+    let def_ctx = app.parse(.{ "cache" }) ! { assert(false) return }
+    assert((def_ctx.size("max-mem") ! { assert(false) return }) == 64 * 1024 * 1024)
+    assert((def_ctx.arg_size("quota", 4096) ! { assert(false) return }) == 4096)
+}
+
+synctest "Delimited list options, env splitting, validation, and completion" {
+    let app = cli.App.new("build")
+    app.root.add_option(cli.Option {
+        long: "tags"
+        short: "t"
+        delimiter: ","
+        repeated: true
+        choices: .{ "fast", "debug", "asan", "lto" }
+        env: "VALK_CLI_TEST_TAGS"
+    })
+    app.root.add_option(cli.Option {
+        long: "ports"
+        delimiter: ","
+    })
+
+    // Single delimited CLI value
+    let ctx = app.parse(.{ "build", "--tags", "fast,debug", "--ports", "80,443,8080" }) ! {
+        println(E.message)
+        assert(false)
+        return
+    }
+    let tags = ctx.values("tags")
+    assert(tags.length == 2 && (tags.get(0) ! "") == "fast" && (tags.get(1) ! "") == "debug")
+    let ports = ctx.uints("ports") ! { assert(false) return }
+    assert(ports.length == 3 && (ports.get(0) ! 0) == 80 && (ports.get(2) ! 0) == 8080)
+
+    // Repeated + delimited combines all items
+    let combined = app.parse(.{ "build", "-t", "fast,lto", "-t", "asan" }) ! { assert(false) return }
+    assert(combined.values("tags").join("|") == "fast|lto|asan")
+
+    // Non-repeated delimited option still rejects a second occurrence
+    let dup_err = false
+    app.parse(.{ "build", "--ports", "80,443", "--ports", "8080" }) ! {
+        dup_err = E is .usage && E.message.contains("more than once")
+    }
+    assert(dup_err)
+
+    // Invalid choice inside delimited list rejected
+    let bad_choice = false
+    app.parse(.{ "build", "--tags", "fast,unknown" }) ! {
+        bad_choice = E is .invalid_value && E.message.contains("unknown")
+    }
+    assert(bad_choice)
+
+    // Environment variable split by delimiter
+    core.setenv("VALK_CLI_TEST_TAGS", "debug,lto") ! { assert(false) return }
+    let from_env = app.parse(.{ "build" }) ! { assert(false) return }
+    assert(from_env.values("tags").join("|") == "debug|lto")
+    core.unsetenv("VALK_CLI_TEST_TAGS") ! { assert(false) return }
+
+    // Delimiter-aware tab completion
+    let comps = app.complete(.{ "build", "--tags", "fast,a" })
+    assert(comps.length == 1 && (comps.get(0) ! "") == "fast,asan")
+    let eq_comps = app.complete(.{ "build", "--tags=fast,l" })
+    assert(eq_comps.length == 1 && (eq_comps.get(0) ! "") == "--tags=fast,lto")
+
+    // Command.validate checks delimited defaults against choices
+    let bad_cmd = cli.Command.new("bad")
+    bad_cmd.add_option(cli.Option { long: "tags", delimiter: ",", default: "fast,bogus", choices: .{ "fast", "slow" } })
+    let def_err = false
+    bad_cmd.validate() ! { def_err = E is .usage && E.message.contains("default") }
+    assert(def_err)
+}
+
+test "Key=value map options" {
+    let app = cli.App.new("req")
+    app.root.add_option(cli.Option { long: "define", short: "D", repeated: true, delimiter: "," })
+
+    let ctx = app.parse(.{ "req", "-D", "host=localhost,port=8080", "-D", "url=https://a.test?k=1", "-D", "port=9090" }) ! {
+        println(E.message)
+        assert(false)
+        return
+    }
+    let m = ctx.map("define") ! { println(E.message) assert(false) return }
+    assert((m.get("host") ! "") == "localhost")
+    assert((m.get("port") ! "") == "9090")
+    assert((m.get("url") ! "") == "https://a.test?k=1")
+
+    // Missing `=` rejected
+    let no_eq = app.parse(.{ "req", "-D", "broken" }) ! { assert(false) return }
+    let err1 = false
+    no_eq.map("define") ! { err1 = E is .invalid_value && E.message.contains("key=value") }
+    assert(err1)
+
+    // Empty key `=val` rejected
+    let empty_k = app.parse(.{ "req", "-D", "=val" }) ! { assert(false) return }
+    let err2 = false
+    empty_k.map("define") ! { err2 = E is .invalid_value && E.message.contains("non-empty key") }
+    assert(err2)
+}
+
+test "OptionGroup: mutually_exclusive, require_one_of, require_together" {
+    let app = cli.App.new("tool")
+    app.root.add_flag(cli.Flag { long: "json" })
+    app.root.add_flag(cli.Flag { long: "yaml" })
+    app.root.add_flag(cli.Flag { long: "toml" })
+    app.root.add_option(cli.Option { long: "file" })
+    app.root.add_option(cli.Option { long: "url" })
+    app.root.add_option(cli.Option { long: "user" })
+    app.root.add_option(cli.Option { long: "pass" })
+
+    app.root.mutually_exclusive(.{ "json", "yaml", "toml" }, false, "format")
+    app.root.require_one_of(.{ "file", "url" }, "source")
+    app.root.require_together(.{ "user", "pass" }, "auth")
+
+    // Valid: one source, one format, no auth
+    let ok = app.parse(.{ "tool", "--json", "--file", "a.txt" }) ! { println(E.message) assert(false) return }
+    assert(ok.flag("json") && ok.value("file") == "a.txt")
+
+    // Valid: both auth options together
+    let ok_auth = app.parse(.{ "tool", "--url", "https://x", "--user", "ada", "--pass", "secret" }) ! {
+        println(E.message)
+        assert(false)
+        return
+    }
+    assert(ok_auth.value("user") == "ada")
+
+    // Mutually exclusive violation
+    let exc_err = false
+    app.parse(.{ "tool", "--json", "--yaml", "--file", "a.txt" }) ! {
+        exc_err = E is .usage && E.message.contains("format:") && E.message.contains("cannot be used with")
+    }
+    assert(exc_err)
+
+    // Missing required one-of
+    let req_err = false
+    app.parse(.{ "tool", "--json" }) ! {
+        req_err = E is .missing_argument && E.message.contains("source:") && E.message.contains("one of --file, --url")
+    }
+    assert(req_err)
+
+    // Partial all_or_none violation
+    let partial_err = false
+    app.parse(.{ "tool", "--file", "a.txt", "--user", "ada" }) ! {
+        partial_err = E is .missing_argument && E.message.contains("auth:") && E.message.contains("requires --pass")
+    }
+    assert(partial_err)
+
+    // Parent local group does NOT fail subcommand, whereas parent global group DOES apply to subcommand
+    let multi = cli.App.new("multi")
+    multi.root.add_flag(cli.Flag { long: "local-a" })
+    multi.root.add_flag(cli.Flag { long: "local-b" })
+    multi.root.require_one_of(.{ "local-a", "local-b" })
+    multi.root.add_flag(cli.Flag { long: "quiet", global: true })
+    multi.root.add_flag(cli.Flag { long: "verbose", global: true })
+    multi.root.mutually_exclusive(.{ "quiet", "verbose" })
+    multi.root.command(cli.Command.new("ping", "Ping"))
+
+    let sub_ok = multi.parse(.{ "multi", "ping" }) ! { println(E.message) assert(false) return }
+    assert(sub_ok.command.name == "ping")
+
+    let sub_conflict = false
+    multi.parse(.{ "multi", "ping", "--quiet", "--verbose" }) ! { sub_conflict = E is .usage }
+    assert(sub_conflict)
+
+    // Validation errors on invalid groups
+    let bad = cli.Command.new("bad")
+    bad.add_group(cli.OptionGroup { members: .{} })
+    let caught = false
+    bad.validate() ! { caught = E is .usage && E.message.contains("empty") }
+    assert(caught)
+
+    let bad2 = cli.Command.new("bad2")
+    bad2.add_flag(cli.Flag { long: "a" })
+    bad2.add_flag(cli.Flag { long: "b" })
+    bad2.add_group(cli.OptionGroup { members: .{ "a", "b" }, exclusive: true, all_or_none: true })
+    caught = false
+    bad2.validate() ! { caught = E is .usage && E.message.contains("both exclusive and all_or_none") }
+    assert(caught)
+
+    let bad3 = cli.Command.new("bad3")
+    bad3.mutually_exclusive(.{ "missing" })
+    caught = false
+    bad3.validate() ! { caught = E is .usage && E.message.contains("unknown option") }
+    assert(caught)
+}
+
+test "Flag implies (including transitive and negation override)" {
+    let app = cli.App.new("tool")
+    app.root.add_flag(cli.Flag { long: "debug", implies: .{ "verbose" } })
+    app.root.add_flag(cli.Flag { long: "verbose", negatable: true, implies: .{ "timestamps" } })
+    app.root.add_flag(cli.Flag { long: "timestamps", negatable: true })
+
+    // Transitive: --debug -> --verbose -> --timestamps
+    let ctx = app.parse(.{ "tool", "--debug" }) ! { println(E.message) assert(false) return }
+    assert(ctx.flag("debug") && ctx.flag("verbose") && ctx.flag("timestamps"))
+
+    // Explicit --no-timestamps prevents imply from overriding user negation
+    let neg = app.parse(.{ "tool", "--debug", "--no-timestamps" }) ! { println(E.message) assert(false) return }
+    assert(neg.flag("debug") && neg.flag("verbose") && !neg.flag("timestamps"))
+
+    // Validation catches self-imply and unknown target
+    let bad = cli.Command.new("bad")
+    bad.add_flag(cli.Flag { long: "a", implies: .{ "a" } })
+    let caught = false
+    bad.validate() ! { caught = E is .usage && E.message.contains("imply itself") }
+    assert(caught)
+
+    let bad2 = cli.Command.new("bad2")
+    bad2.add_flag(cli.Flag { long: "a", implies: .{ "nope" } })
+    caught = false
+    bad2.validate() ! { caught = E is .usage && E.message.contains("unknown flag") }
+    assert(caught)
+}

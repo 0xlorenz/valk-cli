@@ -1,0 +1,325 @@
+use cli
+use valk.core
+use valk.fs
+
+test "Short -V version flag on root" {
+    let app = cli.App.new("demo", "Demo", "4.2.0")
+    app.colors = false
+    app.root.flag("quiet", "q", "Quiet")
+    let out = ByteBuffer.new(64)
+    app.out = out
+
+    let ctx = app.parse(.{ "demo", "-V" }) ! { println(E.message) assert(false) return }
+    assert(ctx.version_asked)
+
+    let clustered = app.parse(.{ "demo", "-qV" }) ! { println(E.message) assert(false) return }
+    assert(clustered.version_asked)
+
+    assert(app.run(.{ "demo", "-V" }) == 0)
+    assert(out.to_string() == "demo 4.2.0\n")
+
+    assert(app.help().contains("-V, --version"))
+    assert(app.complete(.{ "demo", "-" }).contains("-V"))
+
+    // Root claiming `-V` keeps it and falls back to `    --version`
+    let custom = cli.App.new("demo", "Demo", "4.2.0")
+    custom.colors = false
+    custom.root.flag("verbose", "V", "Verbose")
+    let cctx = custom.parse(.{ "demo", "-V" }) ! { println(E.message) assert(false) return }
+    assert(!cctx.version_asked && cctx.flag("verbose"))
+    assert(custom.help().contains("    --version"))
+    assert(!custom.help().contains("-V, --version"))
+}
+
+synctest "App.env_prefix auto-derives environment variables" {
+    let app = cli.App.new("svc", "Service", "1.0.0")
+    app.colors = false
+    app.env_prefix = "VALK_CLI_PFX"
+    app.root.add_flag(cli.Flag { long: "dry-run", help: "Dry run" })
+    app.root.add_option(cli.Option { long: "log-level", default: "info", help: "Log level" })
+    app.root.add_option(cli.Option { long: "token", env: "VALK_CLI_EXPLICIT_TOKEN", help: "Auth token" })
+    app.root.add_argument(cli.Argument { name: "target", help: "Target" })
+
+    // Help displays derived and explicit env names
+    let help = app.help()
+    assert(help.contains("[VALK_CLI_PFX_DRY_RUN]"))
+    assert(help.contains("[VALK_CLI_PFX_LOG_LEVEL]"))
+    assert(help.contains("[VALK_CLI_EXPLICIT_TOKEN]"))
+    assert(help.contains("[VALK_CLI_PFX_TARGET]"))
+
+    core.setenv("VALK_CLI_PFX_DRY_RUN", "yes") ! { assert(false) return }
+    core.setenv("VALK_CLI_PFX_LOG_LEVEL", "debug") ! { assert(false) return }
+    core.setenv("VALK_CLI_EXPLICIT_TOKEN", "tok123") ! { assert(false) return }
+    core.setenv("VALK_CLI_PFX_TARGET", "prod") ! { assert(false) return }
+
+    let ctx = app.parse(.{ "svc" }) ! { println(E.message) assert(false) return }
+    assert(ctx.flag("dry-run"))
+    assert(ctx.value("log-level") == "debug")
+    assert(ctx.value("token") == "tok123")
+    assert(ctx.arg("target") == "prod")
+
+    // CLI wins over prefixed env
+    let cli_wins = app.parse(.{ "svc", "--log-level", "warn", "staging" }) ! { assert(false) return }
+    assert(cli_wins.value("log-level") == "warn" && cli_wins.arg("target") == "staging")
+
+    core.unsetenv("VALK_CLI_PFX_DRY_RUN") ! { assert(false) return }
+    core.unsetenv("VALK_CLI_PFX_LOG_LEVEL") ! { assert(false) return }
+    core.unsetenv("VALK_CLI_EXPLICIT_TOKEN") ! { assert(false) return }
+    core.unsetenv("VALK_CLI_PFX_TARGET") ! { assert(false) return }
+}
+
+test "Default subcommand delegation" {
+    let app = cli.App.new("runner", "Task runner", "1.0.0")
+    app.colors = false
+    app.root.flag("verbose", "v", "Verbose", "", true)
+    app.root.default_command = "exec"
+
+    let exec_cmd = cli.Command.new("exec", "Execute a script")
+    exec_cmd.flag("watch", "w", "Watch for changes")
+    exec_cmd.argument("file", "Script file", false)
+    exec_cmd.on_run(fn(ctx: cli.Context) i32 !cli.Error {
+        return ctx.flag("watch") ? 10 : 0
+    })
+
+    let init_cmd = cli.Command.new("init", "Initialize project")
+    init_cmd.on_run(fn(ctx: cli.Context) i32 !cli.Error { return 20 })
+
+    app.root.command(exec_cmd)
+    app.root.command(init_cmd)
+
+    // Bare invocation routes to default subcommand
+    let bare = app.parse(.{ "runner" }) ! { println(E.message) assert(false) return }
+    assert(bare.command.name == "exec")
+
+    // Global flag + bare invocation routes to default subcommand
+    let with_global = app.parse(.{ "runner", "-v" }) ! { println(E.message) assert(false) return }
+    assert(with_global.command.name == "exec" && with_global.flag("verbose"))
+
+    // Default subcommand's own long and short flags + positional args work without naming it
+    let with_long = app.parse(.{ "runner", "--watch", "app.valk" }) ! { println(E.message) assert(false) return }
+    assert(with_long.command.name == "exec" && with_long.flag("watch") && with_long.arg("file") == "app.valk")
+
+    let with_short = app.parse(.{ "runner", "-vw", "app.valk" }) ! { println(E.message) assert(false) return }
+    assert(with_short.command.name == "exec" && with_short.flag("verbose") && with_short.flag("watch"))
+
+    let with_pos = app.parse(.{ "runner", "main.valk" }) ! { println(E.message) assert(false) return }
+    assert(with_pos.command.name == "exec" && with_pos.arg("file") == "main.valk")
+
+    // Explicit sibling command still works
+    assert(app.run(.{ "runner", "init" }) == 20)
+    assert(app.run(.{ "runner", "--watch" }) == 10)
+
+    // --help and -V still target root
+    let h = app.parse(.{ "runner", "--help" }) ! { assert(false) return }
+    assert(h.help_asked && h.command.name == "runner")
+    let v = app.parse(.{ "runner", "-V" }) ! { assert(false) return }
+    assert(v.version_asked && v.command.name == "runner")
+
+    // Help text marks default command and shows optional `[command]`
+    let help = app.help()
+    assert(help.contains("runner [options] [command]"))
+    assert(help.contains("[default]"))
+
+    // Validation rejects unknown default_command
+    let bad = cli.Command.new("bad")
+    bad.default_command = "ghost"
+    let caught = false
+    bad.validate() ! { caught = E is .usage && E.message.contains("default command") }
+    assert(caught)
+}
+
+test "Deprecation warnings and help annotations" {
+    let app = cli.App.new("tool", "Tool", "1.0.0")
+    app.colors = false
+    let err = ByteBuffer.new(256)
+    app.errors = err
+
+    app.root.add_flag(cli.Flag { long: "old-flag", deprecated: "use --new-flag instead", global: true })
+    app.root.add_option(cli.Option { long: "old-opt", deprecated: "use --new-opt" })
+
+    let legacy = cli.Command.new("legacy", "Legacy command")
+    legacy.deprecated = "use 'modern' instead"
+    legacy.on_run(fn(ctx: cli.Context) i32 !cli.Error { return 0 })
+    app.root.command(legacy)
+
+    let help = app.help()
+    assert(help.contains("[deprecated: use --new-flag instead]"))
+    assert(help.contains("[deprecated: use --new-opt]"))
+    assert(help.contains("[deprecated: use 'modern' instead]"))
+
+    // parse() records warnings without side effects
+    let ctx = app.parse(.{ "tool", "--old-flag", "legacy" }) ! { println(E.message) assert(false) return }
+    assert(ctx.warnings.length == 2)
+
+    // run() prints warnings to app.errors
+    assert(app.run(.{ "tool", "--old-flag", "legacy" }) == 0)
+    let stderr_text = err.to_string()
+    assert(stderr_text.contains("warning: Command 'tool legacy' is deprecated: use 'modern' instead"))
+    assert(stderr_text.contains("warning: --old-flag is deprecated: use --new-flag instead"))
+}
+
+test "Help grouping for commands and options" {
+    let app = cli.App.new("ctl", "Control tool", "1.0.0")
+    app.colors = false
+
+    app.root.add_flag(cli.Flag { long: "verbose", short: "v", help: "Verbose" })
+    app.root.add_option(cli.Option { long: "format", short: "f", help: "Output format", group: "Output options" })
+    app.root.add_flag(cli.Flag { long: "no-header", help: "Omit table header", group: "Output options" })
+    app.root.add_option(cli.Option { long: "token", help: "API token", group: "Auth:" })
+
+    let status = cli.Command.new("status", "Show status")
+    let deploy = cli.Command.new("deploy", "Deploy app")
+    deploy.group = "Deployment commands"
+    let rollback = cli.Command.new("rollback", "Rollback app")
+    rollback.group = "Deployment commands"
+
+    app.root.command(status)
+    app.root.command(deploy)
+    app.root.command(rollback)
+
+    let help = app.help()
+    assert(help.contains("Commands:\n  status"))
+    assert(help.contains("Deployment commands:\n  deploy"))
+    assert(help.contains("rollback"))
+    assert(help.contains("Options:\n  -v, --verbose"))
+    assert(help.contains("Output options:\n"))
+    assert(help.contains("  -f, --format <value>"))
+    assert(help.contains("      --no-header"))
+    assert(help.contains("Auth:\n      --token"))
+    assert(!help.contains("Auth::"))
+}
+
+test "split_args and @file argfile expansion" {
+    // split_args covers quotes, escapes, comments, empty quoted token, line continuation
+    let raw = "# leading comment\n--name \"Ada Lovelace\" --tag 'single \"quoted\"' --empty \"\" \\\n--escaped a\\ b # trailing comment\n"
+    let words = cli.split_args(raw) ! { println(E.message) assert(false) return }
+    assert(words.length == 8)
+    assert((words.get(0) ! "") == "--name")
+    assert((words.get(1) ! "") == "Ada Lovelace")
+    assert((words.get(2) ! "") == "--tag")
+    assert((words.get(3) ! "") == "single \"quoted\"")
+    assert((words.get(4) ! "") == "--empty")
+    assert((words.get(5) ! "") == "")
+    assert((words.get(6) ! "") == "--escaped")
+    assert((words.get(7) ! "") == "a b")
+
+    // Unterminated quote throws .usage
+    let unterminated = false
+    cli.split_args("--name \"unclosed") ! { unterminated = E is .usage }
+    assert(unterminated)
+
+    // Real nested argfiles on disk
+    let tmp = fs.create_temp_dir("valk-cli-argfiles-") ! { assert(false) return }
+    let sub_file = fs.add(tmp, "sub.args")
+    let main_file = fs.add(tmp, "main.args")
+    let cycle_file = fs.add(tmp, "cycle.args")
+    fs.write(sub_file, "--level 3\n# comment\n") ! { assert(false) return }
+    fs.write(main_file, "-v\n@sub.args\n\"in file.txt\"\n") ! { assert(false) return }
+    fs.write(cycle_file, "@cycle.args\n") ! { assert(false) return }
+
+    let app = cli.App.new("tool")
+    app.expand_argfiles = true
+    app.root.flag("verbose", "v", "Verbose")
+    app.root.option("level", "l", "Level", "1")
+    app.root.argument("file", "File", true)
+    app.root.on_run(fn(ctx: cli.Context) i32 !cli.Error {
+        return (ctx.int("level", 0) ! 0).to(i32)
+    })
+
+    let ctx = app.parse(.{ "tool", "@" + main_file, "--", "@literal" }) ! {
+        println(E.message)
+        assert(false)
+        return
+    }
+    assert(ctx.flag("verbose"))
+    assert((ctx.int("level") ! 0) == 3)
+    assert(ctx.arg("file") == "in file.txt")
+    assert(ctx.rest.length == 1 && (ctx.rest.get(0) ! "") == "@literal")
+    assert(app.run(.{ "tool", "@" + main_file }) == 3)
+
+    // Single `@` stays literal
+    let at_ctx = app.parse(.{ "tool", "@" }) ! { assert(false) return }
+    assert(at_ctx.arg("file") == "@")
+
+    // Missing argfile throws .usage
+    let missing = false
+    app.parse(.{ "tool", "@/tmp/valk_cli_definitely_missing_12345.args" }) ! { missing = E is .usage }
+    assert(missing)
+
+    // Cyclic argfile hits max_depth cleanly
+    let cyclic = false
+    app.parse(.{ "tool", "@" + cycle_file }) ! { cyclic = E is .usage && E.message.contains("maximum depth") }
+    assert(cyclic)
+
+    fs.delete_all(tmp) _
+}
+
+test "Markdown and man-page documentation generation" {
+    let app = cli.App.new("my-app", "Manage things", "2.1.0")
+    app.env_prefix = "MYAPP"
+    app.root.description = "A thorough description.\n.dot line and \\backslash."
+    app.root.examples = "my-app run --fast\nmy-app --help"
+    app.root.footer = "Report bugs at example.com."
+    app.root.add_flag(cli.Flag { long: "verbose", short: "v", help: "Say | more", global: true })
+    app.root.add_option(cli.Option { long: "mode", help: "Run mode", default: "fast", choices: .{ "fast", "safe" } })
+
+    let run_cmd = cli.Command.new("run", "Run a job")
+    run_cmd.alias("r")
+    run_cmd.argument("target", "Job target", true)
+    app.root.command(run_cmd)
+
+    // Markdown string matches streaming _into
+    let md = app.markdown()
+    let md_buf = ByteBuffer.new(512)
+    app.markdown_into(md_buf)
+    assert(md == md_buf.to_string())
+    assert(md.contains("# `my-app`"))
+    assert(md.contains("## `my-app run`"))
+    assert(md.contains("Say \\| more"))
+    assert(md.contains("[MYAPP_VERBOSE]"))
+    assert(md.contains("[fast\\|safe]"))
+    assert(md.contains("`run, r`"))
+    assert(md.contains("```sh\nmy-app run --fast"))
+
+    // Man page string matches streaming _into
+    let man = app.man_page(1)
+    let man_buf = ByteBuffer.new(512)
+    app.man_page_into(man_buf, 1)
+    assert(man == man_buf.to_string())
+    assert(man.contains(".TH \"MY\\-APP\" \"1\""))
+    assert(man.contains(".SH NAME\nmy\\-app \\- Manage things"))
+    assert(man.contains(".SH SYNOPSIS"))
+    assert(man.contains("\\&.dot line and \\ebackslash."))
+    assert(man.contains(".SH COMMANDS"))
+    assert(man.contains(".SH OPTIONS"))
+    assert(man.contains(".SH EXAMPLES"))
+    assert(man.contains(".SH NOTES"))
+
+    // Subcommand man page includes GLOBAL OPTIONS
+    let sub_man = cli.man_page(run_cmd, "", 1, "MYAPP")
+    assert(sub_man.contains(".SH GLOBAL OPTIONS"))
+    assert(sub_man.contains(".SH ARGUMENTS"))
+}
+
+test "Shell.powershell enum and Scanner.rest()" {
+    let app = cli.App.new("mytool", "Tool", "1.0.0")
+    let ps_enum = app.completion_script(cli.Shell.powershell)
+    let ps_str = app.completion_script_for("powershell") ! { assert(false) return }
+    assert(ps_enum == ps_str)
+    assert(ps_enum.contains("Register-ArgumentCompleter"))
+
+    let ps_buf = ByteBuffer.new(512)
+    app.completion_script_into(cli.Shell.powershell, ps_buf)
+    assert(ps_buf.to_string() == ps_enum)
+
+    // Scanner.rest() consumes all remaining args
+    let scan = cli.Scanner.new(.{ "tool", "-v", "--", "a", "-b", "c" })
+    let t1 = scan.next() ?? .double_dash
+    assert(t1 is .short)
+    let t2 = scan.next() ?? .positional("")
+    assert(t2 is .double_dash)
+    let rest = scan.rest()
+    assert(rest.length == 3 && (rest.get(0) ! "") == "a" && (rest.get(2) ! "") == "c")
+    assert(scan.remaining() == 0)
+    assert(!isset(scan.next()))
+}

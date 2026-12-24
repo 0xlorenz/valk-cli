@@ -1,0 +1,444 @@
+use valk.io
+
+/// Generates Markdown documentation for `command` and all visible subcommands under it.
++ fn markdown_doc(command: Command, version: String (""), env_prefix: String ("")) String {
+    let out = ByteBuffer.new(1024)
+    markdown_doc_into(command, out, version, env_prefix)
+    return out.into_string()
+}
+
+/// Streams Markdown documentation for `command` and all visible subcommands directly into `out`.
++ fn markdown_doc_into(command: Command, out: io.Writer, version: String (""), env_prefix: String ("")) {
+    write_markdown_command(command, out, version, env_prefix, 1)
+}
+
+/// Generates a Unix man page (troff/roff format) for `command` (default section `1`).
++ fn man_page(command: Command, version: String (""), section: uint (1), env_prefix: String ("")) String {
+    let out = ByteBuffer.new(1024)
+    man_page_into(command, out, version, section, env_prefix)
+    return out.into_string()
+}
+
+/// Streams a Unix man page (troff/roff format) for `command` directly into `out`.
++ fn man_page_into(command: Command, out: io.Writer, version: String (""), section: uint (1), env_prefix: String ("")) {
+    let path = command.path()
+    let title = path.replace(" ", "-").upper()
+    out.write(".TH \"") _
+    write_roff_escaped(out, title)
+    out.write("\" \"%{section}\" \"\" \"") _
+    if version.length > 0 {
+        write_roff_escaped(out, command.name + " " + version)
+    } else {
+        write_roff_escaped(out, command.name)
+    }
+    out.write("\" \"User Commands\"\n") _
+
+    // NAME
+    out.write(".SH NAME\n") _
+    write_roff_escaped(out, path)
+    if command.summary.length > 0 {
+        out.write(" \\- ") _
+        write_roff_escaped(out, command.summary)
+    }
+    out.write("\n") _
+
+    // SYNOPSIS
+    out.write(".SH SYNOPSIS\n.B ") _
+    let usage = command.usage()
+    write_roff_escaped(out, usage)
+    out.write("\n") _
+
+    // DESCRIPTION
+    if command.description.length > 0 {
+        out.write(".SH DESCRIPTION\n") _
+        write_roff_text(out, command.description)
+        out.write("\n") _
+    }
+
+    // COMMANDS
+    if command.has_visible_commands() {
+        out.write(".SH COMMANDS\n") _
+        each command.commands as sub {
+            if sub.hidden : continue
+            out.write(".TP\n.B ") _
+            write_roff_escaped(out, command_label(sub))
+            out.write("\n") _
+            if sub.summary.length > 0 {
+                write_roff_escaped(out, sub.summary)
+            }
+            if sub.deprecated.length > 0 {
+                if sub.summary.length > 0 : out.write(" ") _
+                out.write("[deprecated: ") _
+                write_roff_escaped(out, sub.deprecated)
+                out.write("]") _
+            }
+            out.write("\n") _
+        }
+    }
+
+    // ARGUMENTS
+    if command.arguments.length > 0 {
+        out.write(".SH ARGUMENTS\n") _
+        each command.arguments as arg {
+            out.write(".TP\n.B ") _
+            write_roff_escaped(out, argument_label(arg))
+            out.write("\n") _
+            write_roff_escaped(out, arg.help)
+            write_roff_arg_meta(out, arg, env_prefix)
+            out.write("\n") _
+        }
+    }
+
+    // OPTIONS
+    let own_flags = command.flags
+    let own_opts = command.options
+    let has_help = !isset(command.find_flag("help")) && !isset(command.find_option("help"))
+    let has_ver = !isset(command.parent) && version.length > 0 && !isset(command.find_flag("version")) && !isset(command.find_option("version"))
+    if own_flags.length > 0 || own_opts.length > 0 || has_help || has_ver {
+        out.write(".SH OPTIONS\n") _
+        write_roff_options(out, own_flags, own_opts, env_prefix)
+        if has_help {
+            let h = isset(command.find_short_flag("h")) || isset(command.find_short_option("h")) ? "--help" : "-h, --help"
+            out.write(".TP\n.B ") _
+            write_roff_escaped(out, h)
+            out.write("\nShow this help\n") _
+        }
+        if has_ver {
+            let v = isset(command.find_short_flag("V")) || isset(command.find_short_option("V")) ? "--version" : "-V, --version"
+            out.write(".TP\n.B ") _
+            write_roff_escaped(out, v)
+            out.write("\nShow the version\n") _
+        }
+    }
+
+    // GLOBAL OPTIONS
+    let gflags = command.inherited_flags()
+    let gopts = command.inherited_options()
+    if gflags.length > 0 || gopts.length > 0 {
+        out.write(".SH GLOBAL OPTIONS\n") _
+        write_roff_options(out, gflags, gopts, env_prefix)
+    }
+
+    // EXAMPLES
+    if command.examples.length > 0 {
+        out.write(".SH EXAMPLES\n.nf\n") _
+        write_roff_text(out, command.examples)
+        out.write("\n.fi\n") _
+    }
+
+    // FOOTER
+    if command.footer.length > 0 {
+        out.write(".SH NOTES\n") _
+        write_roff_text(out, command.footer)
+        out.write("\n") _
+    }
+}
+
+extend App {
+    /// Generates Markdown documentation for the entire command tree.
+    + fn markdown() String {
+        let out = ByteBuffer.new(1024)
+        this.markdown_into(out)
+        return out.into_string()
+    }
+
+    /// Streams Markdown documentation for the entire command tree directly into `out`.
+    + fn markdown_into(out: io.Writer) {
+        markdown_doc_into(this.root, out, this.version, this.env_prefix)
+    }
+
+    /// Generates a Unix man page (troff/roff format) for the root command.
+    + fn man_page(section: uint (1)) String {
+        let out = ByteBuffer.new(1024)
+        this.man_page_into(out, section)
+        return out.into_string()
+    }
+
+    /// Streams a Unix man page (troff/roff format) for the root command directly into `out`.
+    + fn man_page_into(out: io.Writer, section: uint (1)) {
+        man_page_into(this.root, out, this.version, section, this.env_prefix)
+    }
+}
+
+fn write_markdown_command(command: Command, out: io.Writer, version: String, env_prefix: String, depth: uint) {
+    let hashes = depth == 1 ? "#" : (depth == 2 ? "##" : (depth == 3 ? "###" : "####"))
+    out.write(hashes) _
+    out.write(" `") _
+    command.path_into(out)
+    out.write("`\n\n") _
+
+    if command.summary.length > 0 {
+        out.write(command.summary) _
+        out.write("\n\n") _
+    }
+    if command.deprecated.length > 0 {
+        out.write("> **Deprecated:** ") _
+        out.write(command.deprecated) _
+        out.write("\n\n") _
+    }
+    if command.description.length > 0 {
+        out.write(command.description) _
+        out.write("\n\n") _
+    }
+
+    out.write("**Usage:** `") _
+    command.usage_into(out)
+    out.write("`\n\n") _
+
+    if command.arguments.length > 0 {
+        out.write("**Arguments:**\n\n| Argument | Description |\n| --- | --- |\n") _
+        each command.arguments as arg {
+            out.write("| `") _
+            out.write(argument_label(arg)) _
+            out.write("` | ") _
+            write_md_cell(out, arg.help)
+            let extra = format_arg_extra(arg, env_prefix)
+            if extra.length > 0 {
+                if arg.help.length > 0 : out.write(" ") _
+                write_md_cell(out, extra)
+            }
+            out.write(" |\n") _
+        }
+        out.write("\n") _
+    }
+
+    let own_flags = command.flags
+    let own_opts = command.options
+    let has_help = !isset(command.find_flag("help")) && !isset(command.find_option("help"))
+    let has_ver = !isset(command.parent) && version.length > 0 && !isset(command.find_flag("version")) && !isset(command.find_option("version"))
+    if own_flags.length > 0 || own_opts.length > 0 || has_help || has_ver {
+        out.write("**Options:**\n\n| Option | Description |\n| --- | --- |\n") _
+        write_md_options(out, own_flags, own_opts, env_prefix)
+        if has_help {
+            let h = isset(command.find_short_flag("h")) || isset(command.find_short_option("h")) ? "--help" : "-h, --help"
+            out.write("| `") _
+            out.write(h) _
+            out.write("` | Show this help |\n") _
+        }
+        if has_ver {
+            let v = isset(command.find_short_flag("V")) || isset(command.find_short_option("V")) ? "--version" : "-V, --version"
+            out.write("| `") _
+            out.write(v) _
+            out.write("` | Show the version |\n") _
+        }
+        out.write("\n") _
+    }
+
+    let gflags = command.inherited_flags()
+    let gopts = command.inherited_options()
+    if gflags.length > 0 || gopts.length > 0 {
+        out.write("**Global options:**\n\n| Option | Description |\n| --- | --- |\n") _
+        write_md_options(out, gflags, gopts, env_prefix)
+        out.write("\n") _
+    }
+
+    if command.examples.length > 0 {
+        out.write("**Examples:**\n\n```sh\n") _
+        out.write(command.examples) _
+        if !command.examples.ends_with("\n") : out.write("\n") _
+        out.write("```\n\n") _
+    }
+
+    if command.footer.length > 0 {
+        out.write(command.footer) _
+        if !command.footer.ends_with("\n") : out.write("\n") _
+        out.write("\n") _
+    }
+
+    if command.has_visible_commands() {
+        out.write("**Commands:**\n\n| Command | Summary |\n| --- | --- |\n") _
+        each command.commands as sub {
+            if sub.hidden : continue
+            out.write("| `") _
+            out.write(command_label(sub)) _
+            out.write("` | ") _
+            write_md_cell(out, sub.summary)
+            if sub.deprecated.length > 0 {
+                if sub.summary.length > 0 : out.write(" ") _
+                write_md_cell(out, "[deprecated: " + sub.deprecated + "]")
+            }
+            out.write(" |\n") _
+        }
+        out.write("\n") _
+
+        each command.commands as sub {
+            if sub.hidden : continue
+            write_markdown_command(sub, out, "", env_prefix, depth + 1)
+        }
+    }
+}
+
+fn write_md_options(out: io.Writer, flags: Array[Flag], options: Array[Option], env_prefix: String) {
+    each flags as flag {
+        if flag.hidden : continue
+        let long_part = flag.negatable ? "--[no-]" + flag.long : "--" + flag.long
+        let spec = flag.short.length > 0 ? "-" + flag.short + ", " + long_part : long_part
+        out.write("| `") _
+        out.write(spec) _
+        out.write("` | ") _
+        write_md_cell(out, flag.help)
+        let extra = format_flag_extra(flag, env_prefix)
+        if extra.length > 0 {
+            if flag.help.length > 0 : out.write(" ") _
+            write_md_cell(out, extra)
+        }
+        out.write(" |\n") _
+    }
+    each options as opt {
+        if opt.hidden : continue
+        let spec = opt.short.length > 0 ? "-" + opt.short + ", --" + opt.long : "--" + opt.long
+        spec += " <" + opt.placeholder + ">"
+        out.write("| `") _
+        out.write(spec) _
+        out.write("` | ") _
+        write_md_cell(out, opt.help)
+        let extra = format_option_extra(opt, env_prefix)
+        if extra.length > 0 {
+            if opt.help.length > 0 : out.write(" ") _
+            write_md_cell(out, extra)
+        }
+        out.write(" |\n") _
+    }
+}
+
+fn write_md_cell(out: io.Writer, text: String) {
+    let start: uint = 0
+    let i: uint = 0
+    while i < text.length {
+        let b = text[i]
+        if b == '|' || b == '\n' || b == '\r' {
+            if i > start : out.write(text.view(start, i - start)) _
+            if b == '|' {
+                out.write("\\|") _
+            } else if b == '\n' {
+                out.write(" ") _
+            }
+            start = i + 1
+        }
+        i++
+    }
+    if start < text.length : out.write(text.view(start, text.length - start)) _
+}
+
+fn format_flag_extra(flag: Flag, env_prefix: String) String {
+    let extra = ""
+    let env_name = resolve_env_name(flag.env, flag.long, env_prefix)
+    if env_name.length > 0 : extra += "[" + env_name + "] "
+    if flag.deprecated.length > 0 : extra += "[deprecated: " + flag.deprecated + "] "
+    return extra.rtrim(" ")
+}
+
+fn format_option_extra(opt: Option, env_prefix: String) String {
+    let extra = ""
+    if opt.choices.length > 0 : extra += "[" + opt.choices.join("|") + "] "
+    if opt.default.length > 0 : extra += "[default: " + opt.default + "] "
+    let env_name = resolve_env_name(opt.env, opt.long, env_prefix)
+    if env_name.length > 0 : extra += "[" + env_name + "] "
+    if opt.required : extra += "[required] "
+    if opt.deprecated.length > 0 : extra += "[deprecated: " + opt.deprecated + "] "
+    return extra.rtrim(" ")
+}
+
+fn format_arg_extra(arg: Argument, env_prefix: String) String {
+    let extra = ""
+    if arg.choices.length > 0 : extra += "[" + arg.choices.join("|") + "] "
+    if arg.default.length > 0 : extra += "[default: " + arg.default + "] "
+    let env_name = resolve_env_name(arg.env, arg.name, env_prefix)
+    if env_name.length > 0 : extra += "[" + env_name + "] "
+    return extra.rtrim(" ")
+}
+
+fn write_roff_options(out: io.Writer, flags: Array[Flag], options: Array[Option], env_prefix: String) {
+    each flags as flag {
+        if flag.hidden : continue
+        let long_part = flag.negatable ? "--[no-]" + flag.long : "--" + flag.long
+        let spec = flag.short.length > 0 ? "-" + flag.short + ", " + long_part : long_part
+        out.write(".TP\n.B ") _
+        write_roff_escaped(out, spec)
+        out.write("\n") _
+        write_roff_escaped(out, flag.help)
+        let extra = format_flag_extra(flag, env_prefix)
+        if extra.length > 0 {
+            if flag.help.length > 0 : out.write(" ") _
+            write_roff_escaped(out, extra)
+        }
+        out.write("\n") _
+    }
+    each options as opt {
+        if opt.hidden : continue
+        let spec = opt.short.length > 0 ? "-" + opt.short + ", --" + opt.long : "--" + opt.long
+        spec += " <" + opt.placeholder + ">"
+        out.write(".TP\n.B ") _
+        write_roff_escaped(out, spec)
+        out.write("\n") _
+        write_roff_escaped(out, opt.help)
+        let extra = format_option_extra(opt, env_prefix)
+        if extra.length > 0 {
+            if opt.help.length > 0 : out.write(" ") _
+            write_roff_escaped(out, extra)
+        }
+        out.write("\n") _
+    }
+}
+
+fn write_roff_arg_meta(out: io.Writer, arg: Argument, env_prefix: String) {
+    let extra = format_arg_extra(arg, env_prefix)
+    if extra.length > 0 {
+        if arg.help.length > 0 : out.write(" ") _
+        write_roff_escaped(out, extra)
+    }
+}
+
+// Writes multi-line text escaping leading `.` and `'` on each line as well as `\` and `-`.
+fn write_roff_text(out: io.Writer, text: String) {
+    let at_line_start = true
+    let start: uint = 0
+    let i: uint = 0
+    while i < text.length {
+        let b = text[i]
+        let need_lead = at_line_start && (b == '.' || b == '\'')
+        if need_lead || b == '\\' || b == '-' || b == '\r' || b == '\n' {
+            if i > start : out.write(text.view(start, i - start)) _
+            if need_lead : out.write("\\&") _
+            if b == '\\' {
+                out.write("\\e") _
+                at_line_start = false
+            } else if b == '-' {
+                out.write("\\-") _
+                at_line_start = false
+            } else if b == '\n' {
+                out.write("\n") _
+                at_line_start = true
+            } else if b != '\r' {
+                out.write(text.view(i, 1)) _
+                at_line_start = false
+            }
+            start = i + 1
+        } else {
+            at_line_start = false
+        }
+        i++
+    }
+    if start < text.length : out.write(text.view(start, text.length - start)) _
+}
+
+fn write_roff_escaped(out: io.Writer, text: String) {
+    let start: uint = 0
+    let i: uint = 0
+    while i < text.length {
+        let b = text[i]
+        if b == '\\' || b == '-' || b == '\n' || b == '\r' {
+            if i > start : out.write(text.view(start, i - start)) _
+            if b == '\\' {
+                out.write("\\e") _
+            } else if b == '-' {
+                out.write("\\-") _
+            } else if b == '\n' {
+                out.write(" ") _
+            }
+            start = i + 1
+        }
+        i++
+    }
+    if start < text.length : out.write(text.view(start, text.length - start)) _
+}

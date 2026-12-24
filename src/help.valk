@@ -61,17 +61,18 @@ fn faint(text: String, use_colors: bool) String {
 
 /// Returns the help text of a command: what it does, how it is used, and every command, option
 /// and argument it has.
-+ fn help_text(command: Command, version: String ("")) String {
++ fn help_text(command: Command, version: String (""), env_prefix: String ("")) String {
     let out = ByteBuffer.new(512)
-    help_text_into(command, out, version)
-    return out.to_string()
+    help_text_into(command, out, version, null, 0, env_prefix)
+    return out.into_string()
 }
 
 /// Writes the help text of a command directly into `out` without allocating an intermediate full string.
 ///
 /// - `use_colors`: overrides global `cli.colors` when non-null.
 /// - `max_width`: wraps long descriptions to fit within `max_width` columns when greater than 0.
-+ fn help_text_into(command: Command, out: io.Writer, version: String (""), use_colors: ?bool (null), max_width: uint (0)) {
+/// - `env_prefix`: optional environment variable prefix shown alongside options/flags/arguments.
++ fn help_text_into(command: Command, out: io.Writer, version: String (""), use_colors: ?bool (null), max_width: uint (0), env_prefix: String ("")) {
     let col = resolve_colors(use_colors, false)
 
     if command.summary.length > 0 {
@@ -89,16 +90,37 @@ fn faint(text: String, use_colors: bool) String {
         out.write("\n") _
     }
 
-    // Visible subcommands
-    let cmd_labels = Array[HelpLabel]{}
+    // Visible subcommands (optionally grouped into sections)
+    let cmd_default = Array[HelpLabel]{}
+    let cmd_group_names = Array[String]{}
+    let cmd_group_items = Map[Array[HelpLabel]]{}
     let cmd_width: uint = 0
+    let default_sub = command.default_command.length > 0 ? command.find(command.default_command) : null
+
     each command.commands as sub {
         if sub.hidden : continue
         let name_text = command_label(sub)
         if name_text.utf8.length > cmd_width : cmd_width = name_text.utf8.length
-        cmd_labels.append(HelpLabel { text: name_text, help: sub.summary })
+        let extra = ""
+        if isset(default_sub) && default_sub.name == sub.name : extra += "[default] "
+        if sub.deprecated.length > 0 : extra += "[deprecated: " + sub.deprecated + "] "
+        let lbl = HelpLabel { text: name_text, help: sub.summary, extra: extra.rtrim(" ") }
+        if sub.group.length == 0 {
+            cmd_default.append(lbl)
+        } else {
+            let bucket = cmd_group_items.get(sub.group) ! Array[HelpLabel]{}
+            if !cmd_group_items.has(sub.group) {
+                cmd_group_names.append(sub.group)
+                cmd_group_items.set(sub.group, bucket)
+            }
+            bucket.append(lbl)
+        }
     }
-    write_labels(out, "Commands:", cmd_labels, cmd_width, col, max_width)
+    write_labels(out, "Commands:", cmd_default, cmd_width, col, max_width)
+    each cmd_group_names as gname {
+        let bucket = cmd_group_items.get(gname) ! .{}
+        write_labels(out, section_heading(gname), bucket, cmd_width, col, max_width)
+    }
 
     // Arguments
     let arg_labels = Array[HelpLabel]{}
@@ -109,22 +131,42 @@ fn faint(text: String, use_colors: bool) String {
         let extra = ""
         if argument.choices.length > 0 : extra += "[" + argument.choices.join("|") + "] "
         if argument.default.length > 0 : extra += "[default: " + argument.default + "] "
-        if argument.env.length > 0 : extra += "[" + argument.env + "] "
+        let env_name = resolve_env_name(argument.env, argument.name, env_prefix)
+        if env_name.length > 0 : extra += "[" + env_name + "] "
         arg_labels.append(HelpLabel { text: name_text, help: argument.help, extra: extra.rtrim(" ") })
     }
     write_labels(out, "Arguments:", arg_labels, arg_width, col, max_width)
 
-    // Own and global options
-    let labels = option_labels(command, command.flags, command.options, true, version)
-    let global_labels = option_labels(command, command.inherited_flags(), command.inherited_options(), false, "")
+    // Own options (grouped) and inherited global options, aligned to one shared column width
+    let opt_default = Array[HelpLabel]{}
+    let opt_group_names = Array[String]{}
+    let opt_group_items = Map[Array[HelpLabel]]{}
     let width: uint = 0
-    each labels as label {
+
+    collect_option_labels(command, command.flags, command.options, true, version, env_prefix, opt_default, opt_group_names, opt_group_items)
+    let global_labels = Array[HelpLabel]{}
+    let unused_names = Array[String]{}
+    let unused_groups = Map[Array[HelpLabel]]{}
+    collect_option_labels(command, command.inherited_flags(), command.inherited_options(), false, "", env_prefix, global_labels, unused_names, unused_groups)
+
+    each opt_default as label {
         if label.text.utf8.length > width : width = label.text.utf8.length
+    }
+    each opt_group_names as gname {
+        let bucket = opt_group_items.get(gname) ! .{}
+        each bucket as label {
+            if label.text.utf8.length > width : width = label.text.utf8.length
+        }
     }
     each global_labels as label {
         if label.text.utf8.length > width : width = label.text.utf8.length
     }
-    write_labels(out, "Options:", labels, width, col, max_width)
+
+    write_labels(out, "Options:", opt_default, width, col, max_width)
+    each opt_group_names as gname {
+        let bucket = opt_group_items.get(gname) ! .{}
+        write_labels(out, section_heading(gname), bucket, width, col, max_width)
+    }
     write_labels(out, "Global options:", global_labels, width, col, max_width)
 
     if command.examples.length > 0 {
@@ -157,6 +199,10 @@ class HelpLabel {
     extra: String ("")
 }
 
+fn section_heading(name: String) String {
+    return name.ends_with(":") ? name : name + ":"
+}
+
 fn command_label(sub: Command) String {
     if sub.aliases.length == 0 : return sub.name
     return sub.name + ", " + sub.aliases.join(", ")
@@ -169,10 +215,14 @@ fn argument_label(argument: Argument) String {
 }
 
 fn write_spaces(out: io.Writer, count: uint) {
-    let i: uint = 0
-    while i < count {
-        out.write(" ") _
-        i++
+    let spaces = "                                "
+    let rem = count
+    while rem >= 32 {
+        out.write(spaces) _
+        rem -= 32
+    }
+    if rem > 0 {
+        out.write(spaces.view(0, rem)) _
     }
 }
 
@@ -239,16 +289,42 @@ fn write_wrapped_text(out: io.Writer, text: String, indent: uint, wrap_col: uint
     }
 }
 
+fn append_grouped_label(group: String, own: bool, label: HelpLabel, default_list: Array[HelpLabel], group_names: Array[String], group_items: Map[Array[HelpLabel]]) {
+    if !own || group.length == 0 {
+        default_list.append(label)
+        return
+    }
+    let bucket = group_items.get(group) ! Array[HelpLabel]{}
+    if !group_items.has(group) {
+        group_names.append(group)
+        group_items.set(group, bucket)
+    }
+    bucket.append(label)
+}
+
 // `-o, --output <file>` for every visible option and switch, with `--help` and `--version` at the end
 // of the command's own list
-fn option_labels(command: Command, flags: Array[Flag], options: Array[Option], own: bool, version: String) Array[HelpLabel] {
-    let labels = Array[HelpLabel]{}
+fn collect_option_labels(
+    command: Command,
+    flags: Array[Flag],
+    options: Array[Option],
+    own: bool,
+    version: String,
+    env_prefix: String,
+    default_list: Array[HelpLabel],
+    group_names: Array[String],
+    group_items: Map[Array[HelpLabel]]
+) {
     each flags as flag {
         if flag.hidden : continue
         let long_part = flag.negatable ? "--[no-]" + flag.long : "--" + flag.long
         let text = flag.short.length > 0 ? "-" + flag.short + ", " + long_part : "    " + long_part
-        let extra = flag.env.length > 0 ? "[" + flag.env + "]" : ""
-        labels.append(HelpLabel { text: text, help: flag.help, extra: extra })
+        let extra = ""
+        let env_name = resolve_env_name(flag.env, flag.long, env_prefix)
+        if env_name.length > 0 : extra += "[" + env_name + "] "
+        if flag.deprecated.length > 0 : extra += "[deprecated: " + flag.deprecated + "] "
+        let lbl = HelpLabel { text: text, help: flag.help, extra: extra.rtrim(" ") }
+        append_grouped_label(flag.group, own, lbl, default_list, group_names, group_items)
     }
     each options as option {
         if option.hidden : continue
@@ -257,19 +333,22 @@ fn option_labels(command: Command, flags: Array[Flag], options: Array[Option], o
         let extra = ""
         if option.choices.length > 0 : extra += "[" + option.choices.join("|") + "] "
         if option.default.length > 0 : extra += "[default: " + option.default + "] "
-        if option.env.length > 0 : extra += "[" + option.env + "] "
+        let env_name = resolve_env_name(option.env, option.long, env_prefix)
+        if env_name.length > 0 : extra += "[" + env_name + "] "
         if option.required : extra += "[required] "
-        labels.append(HelpLabel { text: text, help: option.help, extra: extra.rtrim(" ") })
+        if option.deprecated.length > 0 : extra += "[deprecated: " + option.deprecated + "] "
+        let lbl = HelpLabel { text: text, help: option.help, extra: extra.rtrim(" ") }
+        append_grouped_label(option.group, own, lbl, default_list, group_names, group_items)
     }
-    if !own : return labels
+    if !own : return
     if !isset(command.find_flag("help")) && !isset(command.find_option("help")) {
         let help = isset(command.find_short_flag("h")) || isset(command.find_short_option("h")) ? "    --help" : "-h, --help"
-        labels.append(HelpLabel { text: help, help: "Show this help" })
+        default_list.append(HelpLabel { text: help, help: "Show this help" })
     }
     if !isset(command.parent) && version.length > 0 && !isset(command.find_flag("version")) && !isset(command.find_option("version")) {
-        labels.append(HelpLabel { text: "    --version", help: "Show the version" })
+        let ver = isset(command.find_short_flag("V")) || isset(command.find_short_option("V")) ? "    --version" : "-V, --version"
+        default_list.append(HelpLabel { text: ver, help: "Show the version" })
     }
-    return labels
 }
 
 // Pads to a width in characters, so names that are not ASCII line up too

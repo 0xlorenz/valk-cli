@@ -31,6 +31,12 @@ global MAX_COMMAND_DEPTH: uint (64)
     + footer: String ("")
     /// Whether this command is hidden from help text, completions, and typo suggestions.
     + hidden: bool (false)
+    /// Deprecation notice; when non-empty, shown in help text and emitted as a warning when invoked.
+    + deprecated: String ("")
+    /// Optional help section heading under which this subcommand is grouped.
+    + group: String ("")
+    /// Name of the default subcommand to run when no subcommand is given.
+    + default_command: String ("")
     /// What the command does, returning the exit code of the program. A command without one
     /// prints its help.
     + run: ?fn(Context)(i32 !Error) (null)
@@ -44,6 +50,8 @@ global MAX_COMMAND_DEPTH: uint (64)
     ~ flags: Array[Flag] (.{})
     /// The options of this command.
     ~ options: Array[Option] (.{})
+    /// Option constraint groups declared on this command.
+    ~ groups: Array[OptionGroup] (.{})
     /// The arguments of this command, in the order they are read.
     ~ arguments: Array[Argument] (.{})
     /// The commands under this one.
@@ -119,6 +127,30 @@ global MAX_COMMAND_DEPTH: uint (64)
     /// Adds an argument from an `Argument` struct, allowing named fields for defaults, choices, env, and validators.
     + fn add_argument(argument: Argument) SELF {
         this.arguments.append(argument)
+        return this
+    }
+
+    /// Adds an `OptionGroup` constraint (mutually exclusive, required one-of, or required together).
+    + fn add_group(group: OptionGroup) SELF {
+        this.groups.append(group)
+        return this
+    }
+
+    /// Declares a mutually exclusive group of flags or options (at most one may be given).
+    + fn mutually_exclusive(members: Array[String], required: bool (false), name: String ("")) SELF {
+        this.groups.append(OptionGroup { name: name, members: members, exclusive: true, required: required })
+        return this
+    }
+
+    /// Declares a group where at least one of the listed flags or options must be provided.
+    + fn require_one_of(members: Array[String], name: String ("")) SELF {
+        this.groups.append(OptionGroup { name: name, members: members, required: true })
+        return this
+    }
+
+    /// Declares a group where providing any member requires providing all members.
+    + fn require_together(members: Array[String], name: String ("")) SELF {
+        this.groups.append(OptionGroup { name: name, members: members, all_or_none: true })
         return this
     }
 
@@ -372,8 +404,16 @@ global MAX_COMMAND_DEPTH: uint (64)
             validate_long_name(option.long, this.path()) !>
             validate_short_name(option.short, option.long, this.path()) !>
 
-            if option.choices.length > 0 && option.default.length > 0 && !option.choices.contains(option.default) {
-                throw .usage("'" + this.path() + "' option --" + option.long + " default '" + option.default + "' is not one of " + option.choices.join(", "), this.path())
+            if option.choices.length > 0 && option.default.length > 0 {
+                if option.delimiter.length > 0 {
+                    each split_by_delimiter(option.default, option.delimiter) as item {
+                        if !option.choices.contains(item) {
+                            throw .usage("'" + this.path() + "' option --" + option.long + " default '" + option.default + "' is not one of " + option.choices.join(", "), this.path())
+                        }
+                    }
+                } else if !option.choices.contains(option.default) {
+                    throw .usage("'" + this.path() + "' option --" + option.long + " default '" + option.default + "' is not one of " + option.choices.join(", "), this.path())
+                }
             }
 
             // Check against inherited globals
@@ -406,12 +446,42 @@ global MAX_COMMAND_DEPTH: uint (64)
             }
         }
 
-        // Validate conflicts / requires references on own flags and options
+        // Validate conflicts / requires / implies references on own flags and options
         each this.flags as flag {
             this.validate_constraints(flag.long, flag.conflicts, flag.requires) !>
+            each flag.implies as target {
+                if target == flag.long {
+                    throw .usage("'" + this.path() + "' flag --" + flag.long + " cannot imply itself", this.path())
+                }
+                if !isset(this.find_flag(target)) {
+                    throw .usage("'" + this.path() + "' flag --" + flag.long + " implies unknown flag --" + target, this.path())
+                }
+            }
         }
         each this.options as option {
             this.validate_constraints(option.long, option.conflicts, option.requires) !>
+        }
+
+        // Validate option groups
+        each this.groups as grp {
+            if grp.members.length == 0 {
+                throw .usage("'" + this.path() + "' option group cannot be empty", this.path())
+            }
+            if grp.exclusive && grp.all_or_none && grp.members.length > 1 {
+                throw .usage("'" + this.path() + "' option group cannot be both exclusive and all_or_none", this.path())
+            }
+            each grp.members as member {
+                if !isset(this.find_flag(member)) && !isset(this.find_option(member)) {
+                    throw .usage("'" + this.path() + "' option group references unknown option --" + member, this.path())
+                }
+            }
+        }
+
+        // Validate default_command
+        if this.default_command.length > 0 {
+            if !isset(this.find(this.default_command)) {
+                throw .usage("'" + this.path() + "' default command '" + this.default_command + "' does not exist", this.path())
+            }
         }
 
         // Validate arguments: non-empty unique names, variadic only last, required before optional, default in choices
@@ -544,14 +614,14 @@ global MAX_COMMAND_DEPTH: uint (64)
         if !isset(parent) : return this.name
         let out = ByteBuffer.new(32)
         this.path_into(out)
-        return out.to_string()
+        return out.into_string()
     }
 
     /// Writes the `Usage:` line of this command directly to `out`.
     + fn usage_into(out: io.Writer) {
         this.path_into(out)
         if this.has_visible_options() : out.write(" [options]") _
-        if this.has_visible_commands() : out.write(this.arguments.length > 0 ? " [command]" : " <command>") _
+        if this.has_visible_commands() : out.write((this.arguments.length > 0 || this.default_command.length > 0) ? " [command]" : " <command>") _
         each this.arguments as argument {
             out.write(argument.required ? " <" : " [") _
             out.write(argument.name) _
@@ -564,7 +634,7 @@ global MAX_COMMAND_DEPTH: uint (64)
     + fn usage() String {
         let out = ByteBuffer.new(64)
         this.usage_into(out)
-        return out.to_string()
+        return out.into_string()
     }
 }
 

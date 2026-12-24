@@ -5,6 +5,7 @@ use valk.io
     bash
     zsh
     fish
+    powershell
 }
 
 extend App {
@@ -17,11 +18,12 @@ extend App {
     /// mytool completion bash > /etc/bash_completion.d/mytool     # or source it from .bashrc
     /// mytool completion zsh  > ~/.zfunc/_mytool
     /// mytool completion fish > ~/.config/fish/completions/mytool.fish
+    /// mytool completion powershell | Out-String | Invoke-Expression
     /// ```
     + fn completion_script(shell: Shell) String {
         let out = ByteBuffer.new(512)
         this.completion_script_into(shell, out)
-        return out.to_string()
+        return out.into_string()
     }
 
     /// Writes the completion script for `shell` directly into `out`.
@@ -37,6 +39,10 @@ extend App {
             write_fish_completion(out, program, safe)
             return
         }
+        if shell == Shell.powershell {
+            write_powershell_completion(out, program)
+            return
+        }
         write_bash_completion(out, program, safe)
     }
 
@@ -44,7 +50,7 @@ extend App {
     + fn completion_script_for(shell: String) String !Error {
         let out = ByteBuffer.new(512)
         this.completion_script_for_into(shell, out) !>
-        return out.to_string()
+        return out.into_string()
     }
 
     /// Writes the completion script for a shell by name (`"bash"`, `"zsh"`, `"fish"`, or `"powershell"` / `"pwsh"`) into `out`.
@@ -63,7 +69,7 @@ extend App {
             return
         }
         if lower == "powershell" || lower == "pwsh" {
-            write_powershell_completion(out, this.root.name)
+            this.completion_script_into(Shell.powershell, out)
             return
         }
         throw .invalid_value("'" + shell + "' is not a shell this can complete; try bash, zsh, fish or powershell", this.root.path())
@@ -217,7 +223,7 @@ fn shell_identifier(name: String) String {
         out.write_byte(ok ? b : '_')
         i++
     }
-    return out.to_string()
+    return out.into_string()
 }
 
 // True when `text` is a safe unquoted shell bareword (non-empty, not starting with `-`, only `[A-Za-z0-9_.-]`).
@@ -249,7 +255,7 @@ fn shell_quote_posix(text: String) String {
         i++
     }
     out.write_byte('\'')
-    return out.to_string()
+    return out.into_string()
 }
 
 // Quotes `text` for fish shell using single quotes (escaping `\` and `'`).
@@ -267,7 +273,7 @@ fn shell_quote_fish(text: String) String {
         i++
     }
     out.write_byte('\'')
-    return out.to_string()
+    return out.into_string()
 }
 
 // Quotes `text` for PowerShell using single quotes (escaping `'` as `''`).
@@ -285,7 +291,7 @@ fn shell_quote_powershell(text: String) String {
         i++
     }
     out.write_byte('\'')
-    return out.to_string()
+    return out.into_string()
 }
 
 // Sanitizes a name for zsh's `#compdef` header line (never allowing newlines).

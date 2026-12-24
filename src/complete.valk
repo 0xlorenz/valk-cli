@@ -132,7 +132,7 @@ extend App {
 
         if current.length > 0 && current[0] == '-' {
             // A single dash offers both forms; a letter after it only the short ones
-            let names = current == "-" ? all_option_items(command, has_version) : short_name_items(command)
+            let names = current == "-" ? all_option_items(command, has_version) : short_name_items(command, has_version)
             return CompletionResult {
                 items: filter_items(names, current)
                 mode: CompleteMode.no_files
@@ -191,7 +191,41 @@ fn offered_option_items(option: Option, words: Array[String], typed: String) Arr
             candidates.append(CompletionItem { value: val })
         }
     }
+    if option.delimiter.length > 0 {
+        let sep_pos = last_index_of(typed, option.delimiter)
+        if isset(sep_pos) {
+            let cut = sep_pos + option.delimiter.length
+            let prefix = typed.range(0, cut)
+            let needle = typed.range(cut, typed.length - cut)
+            let matched = filter_items(candidates, needle)
+            let out = Array[CompletionItem].new(matched.length)
+            each matched as item {
+                out.append(CompletionItem { value: prefix + item.value, description: item.description })
+            }
+            return out
+        }
+    }
     return filter_items(candidates, typed)
+}
+
+fn last_index_of(text: String, needle: String) ?uint {
+    if needle.length == 0 || needle.length > text.length : return null
+    let i = text.length - needle.length
+    while true {
+        let matched = true
+        let k: uint = 0
+        while k < needle.length {
+            if text[i + k] != needle[k] {
+                matched = false
+                break
+            }
+            k++
+        }
+        if matched : return i
+        if i == 0 : break
+        i--
+    }
+    return null
 }
 
 fn long_name_items(command: Command, has_version: bool) Array[CompletionItem] {
@@ -227,7 +261,7 @@ fn long_name_items(command: Command, has_version: bool) Array[CompletionItem] {
     return items
 }
 
-fn short_name_items(command: Command) Array[CompletionItem] {
+fn short_name_items(command: Command, has_version: bool) Array[CompletionItem] {
     let items = Array[CompletionItem]{}
     each command.flags as flag {
         if !flag.hidden && flag.short.length > 0 {
@@ -256,11 +290,16 @@ fn short_name_items(command: Command) Array[CompletionItem] {
     if !isset(command.find_short_flag("h")) && !isset(command.find_short_option("h")) {
         items.append(CompletionItem { value: "-h", description: "Show this help" })
     }
+    if has_version && !isset(command.parent)
+        && !isset(command.find_flag("version")) && !isset(command.find_option("version"))
+        && !isset(command.find_short_flag("V")) && !isset(command.find_short_option("V")) {
+        items.append(CompletionItem { value: "-V", description: "Show the version" })
+    }
     return items
 }
 
 fn all_option_items(command: Command, has_version: bool) Array[CompletionItem] {
-    let items = short_name_items(command)
+    let items = short_name_items(command, has_version)
     items.append_many(long_name_items(command, has_version))
     return items
 }

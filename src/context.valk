@@ -18,8 +18,10 @@
     ~ rest: Array[String] (.{})
     /// Whether `--help` or `-h` was written.
     ~+ help_asked: bool (false)
-    /// Whether `--version` was written.
+    /// Whether `--version` or `-V` was written.
     ~+ version_asked: bool (false)
+    /// Non-fatal warnings collected while parsing (such as deprecated commands, flags, or options).
+    ~ warnings: Array[String] (.{})
     // Switches explicitly set on CLI or env, by long name (false when negated via `--no-*`)
     given_flags: Map[bool] (.{})
     // Number of times each switch was given (e.g. `-vvv` -> 3; reset to 0 by `--no-*`)
@@ -137,6 +139,64 @@
         return out
     }
 
+    /// Returns the value of an option parsed as a boolean (`true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`).
+    + fn bool(long: String, fallback: bool (false)) bool !Error {
+        let has_explicit = this.has(long)
+        let text = this.value(long)
+        if !has_explicit && text.length == 0 : return fallback
+        return parse_bool(text) ! {
+            throw .invalid_value("--" + long + " takes a boolean (true/false, yes/no, on/off, 1/0), not '" + text + "'", this.command.path())
+        }
+    }
+
+    /// Returns the value of an option parsed as a duration in milliseconds (e.g. `500ms`, `30s`, `1h30m`).
+    + fn duration_ms(long: String, fallback: uint (0)) uint !Error {
+        let has_explicit = this.has(long)
+        let text = this.value(long)
+        if !has_explicit && text.length == 0 : return fallback
+        return parse_duration_ms(text) ! {
+            throw .invalid_value("--" + long + " takes a duration (e.g. 500ms, 30s, 1h30m), not '" + text + "'", this.command.path())
+        }
+    }
+
+    /// Returns the value of an option parsed as a duration in nanoseconds (e.g. `100ns`, `50us`, `500ms`, `30s`).
+    + fn duration_ns(long: String, fallback: uint (0)) uint !Error {
+        let has_explicit = this.has(long)
+        let text = this.value(long)
+        if !has_explicit && text.length == 0 : return fallback
+        return parse_duration_ns(text) ! {
+            throw .invalid_value("--" + long + " takes a duration (e.g. 100ns, 500ms, 30s), not '" + text + "'", this.command.path())
+        }
+    }
+
+    /// Returns the value of an option parsed as a byte size (e.g. `512`, `10KB`, `10KiB`, `1.5GB`).
+    + fn size(long: String, fallback: uint (0)) uint !Error {
+        let has_explicit = this.has(long)
+        let text = this.value(long)
+        if !has_explicit && text.length == 0 : return fallback
+        return parse_size(text) ! {
+            throw .invalid_value("--" + long + " takes a byte size (e.g. 512, 10KB, 5MiB), not '" + text + "'", this.command.path())
+        }
+    }
+
+    /// Parses every value of a `key=value` option into a `Map[String]` (splitting on the first `=`).
+    + fn map(long: String) Map[String] !Error {
+        let raw = this.values(long)
+        let out = Map[String]{}
+        each raw as entry {
+            let eq = entry.index_of_byte('=') ! {
+                throw .invalid_value("--" + long + " expects key=value, not '" + entry + "'", this.command.path())
+            }
+            if eq == 0 {
+                throw .invalid_value("--" + long + " expects a non-empty key in '" + entry + "'", this.command.path())
+            }
+            let key = entry.range(0, eq)
+            let val = entry.range(eq + 1, entry.length - eq - 1)
+            out.set(key, val)
+        }
+        return out
+    }
+
     /// Returns an argument by name: what was given, else its environment variable, else its default,
     /// else `fallback`.
     + fn arg(name: String, fallback: String ("")) String {
@@ -177,6 +237,46 @@
         }
     }
 
+    /// Returns an argument parsed as a boolean (`true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`).
+    + fn arg_bool(name: String, fallback: bool (false)) bool !Error {
+        let has_explicit = this.has_arg(name)
+        let text = this.arg(name)
+        if !has_explicit && text.length == 0 : return fallback
+        return parse_bool(text) ! {
+            throw .invalid_value("<" + name + "> takes a boolean (true/false, yes/no, on/off, 1/0), not '" + text + "'", this.command.path())
+        }
+    }
+
+    /// Returns an argument parsed as a duration in milliseconds (e.g. `500ms`, `30s`, `1h30m`).
+    + fn arg_duration_ms(name: String, fallback: uint (0)) uint !Error {
+        let has_explicit = this.has_arg(name)
+        let text = this.arg(name)
+        if !has_explicit && text.length == 0 : return fallback
+        return parse_duration_ms(text) ! {
+            throw .invalid_value("<" + name + "> takes a duration (e.g. 500ms, 30s, 1h30m), not '" + text + "'", this.command.path())
+        }
+    }
+
+    /// Returns an argument parsed as a duration in nanoseconds (e.g. `100ns`, `500ms`, `30s`).
+    + fn arg_duration_ns(name: String, fallback: uint (0)) uint !Error {
+        let has_explicit = this.has_arg(name)
+        let text = this.arg(name)
+        if !has_explicit && text.length == 0 : return fallback
+        return parse_duration_ns(text) ! {
+            throw .invalid_value("<" + name + "> takes a duration (e.g. 100ns, 500ms, 30s), not '" + text + "'", this.command.path())
+        }
+    }
+
+    /// Returns an argument parsed as a byte size (e.g. `512`, `10KB`, `5MiB`).
+    + fn arg_size(name: String, fallback: uint (0)) uint !Error {
+        let has_explicit = this.has_arg(name)
+        let text = this.arg(name)
+        if !has_explicit && text.length == 0 : return fallback
+        return parse_size(text) ! {
+            throw .invalid_value("<" + name + "> takes a byte size (e.g. 512, 10KB, 5MiB), not '" + text + "'", this.command.path())
+        }
+    }
+
     /// Returns whether an argument was given (on the command line or through its environment variable).
     + fn has_arg(name: String) bool {
         let values = this.given_arguments.get(name) ! .{}
@@ -186,18 +286,5 @@
     /// Returns every value of a variadic argument, in order.
     + fn args(name: String) Array[String] {
         return this.given_arguments.get(name) ! .{}
-    }
-}
-
-// Parses an unsigned integer strictly (rejecting empty strings, leading signs, whitespace, and overflow).
-fn parse_uint_strict(text: String) uint !Error {
-    if text.length == 0 : throw .invalid_value("empty", "")
-    let i: uint = 0
-    while i < text.length {
-        if !text[i].is_number() : throw .invalid_value("not digits", "")
-        i++
-    }
-    return text.to_uint() ! {
-        throw .invalid_value("overflow", "")
     }
 }

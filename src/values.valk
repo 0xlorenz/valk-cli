@@ -1,0 +1,304 @@
+// Zero-allocation value parsers for booleans, durations, byte sizes, and strict integers.
+
+/// Parses a boolean string (`1`, `true`, `yes`, `on` or `0`, `false`, `no`, `off`, ASCII case-insensitive).
++ fn parse_bool(input: local &[u8]) bool !Error {
+    let start: uint = 0
+    let end = input.length
+    while start < end && is_ascii_space(input[start]) : start++
+    while end > start && is_ascii_space(input[end - 1]) : end--
+    let len = end - start
+    if len == 0 : throw .invalid_value("Expected a boolean value, not ''", "")
+
+    if bytes_eq_ascii_ci(input, start, len, "1")
+        || bytes_eq_ascii_ci(input, start, len, "true")
+        || bytes_eq_ascii_ci(input, start, len, "yes")
+        || bytes_eq_ascii_ci(input, start, len, "on") {
+        return true
+    }
+    if bytes_eq_ascii_ci(input, start, len, "0")
+        || bytes_eq_ascii_ci(input, start, len, "false")
+        || bytes_eq_ascii_ci(input, start, len, "no")
+        || bytes_eq_ascii_ci(input, start, len, "off") {
+        return false
+    }
+    throw .invalid_value("Expected a boolean (true/false, yes/no, on/off, 1/0)", "")
+}
+
+/// Parses a human-readable duration into nanoseconds (e.g. `500ms`, `30s`, `1h30m`, `1.5s`, `100us`, `2d`, `1w`).
+///
+/// Supports compound durations (`1h30m15s500ms`) and fractional values (`1.5s`).
+/// Bare `0` is accepted; any non-zero value requires a unit (`ns`, `us`/`µs`, `ms`, `s`, `m`, `h`, `d`, `w`).
++ fn parse_duration_ns(input: local &[u8]) uint !Error {
+    let at: uint = 0
+    let end = input.length
+    while at < end && is_ascii_space(input[at]) : at++
+    while end > at && is_ascii_space(input[end - 1]) : end--
+    if at >= end : throw .invalid_value("Duration cannot be empty", "")
+
+    let total: uint = 0
+    let parts: uint = 0
+
+    while at < end {
+        while at < end && is_ascii_space(input[at]) : at++
+        if at >= end : break
+
+        // Parse numeric part: integer + optional fractional digits
+        let int_part: uint = 0
+        let frac_part: uint = 0
+        let frac_scale: uint = 1
+        let digits: uint = 0
+        let frac_digits: uint = 0
+
+        while at < end && input[at] >= '0' && input[at] <= '9' {
+            let d = (input[at] - '0').to(uint)
+            int_part = mul_add_checked(int_part, 10, d) ! {
+                throw .invalid_value("Duration overflows maximum range", "")
+            }
+            digits++
+            at++
+        }
+        if at < end && input[at] == '.' {
+            at++
+            while at < end && input[at] >= '0' && input[at] <= '9' {
+                let d = (input[at] - '0').to(uint)
+                // Keep up to 9 fractional digits (nanosecond precision)
+                if frac_digits < 9 {
+                    frac_part = frac_part * 10 + d
+                    frac_scale *= 10
+                }
+                frac_digits++
+                at++
+            }
+            if frac_digits == 0 && digits == 0 {
+                throw .invalid_value("Invalid duration number", "")
+            }
+        }
+        if digits == 0 && frac_digits == 0 {
+            throw .invalid_value("Invalid duration format", "")
+        }
+
+        // Parse unit identifier (ASCII letters or UTF-8 `µ` 0xC2 0xB5)
+        let unit_start = at
+        while at < end {
+            let b = input[at]
+            if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') {
+                at++
+            } else if b == 0xC2 && at + 1 < end && input[at + 1] == 0xB5 {
+                at += 2
+            } else {
+                break
+            }
+        }
+        let unit_len = at - unit_start
+
+        if unit_len == 0 {
+            if parts == 0 && int_part == 0 && frac_part == 0 && at == end {
+                return 0
+            }
+            throw .invalid_value("Duration requires a unit (ns, us, ms, s, m, h, d, w)", "")
+        }
+
+        let mult = duration_unit_ns(input, unit_start, unit_len) !>
+        let part_ns = scale_decimal_checked(int_part, frac_part, frac_scale, mult) ! {
+            throw .invalid_value("Duration overflows maximum range", "")
+        }
+        total = add_checked(total, part_ns) ! {
+            throw .invalid_value("Duration overflows maximum range", "")
+        }
+        parts++
+    }
+
+    if parts == 0 : throw .invalid_value("Invalid duration format", "")
+    return total
+}
+
+/// Parses a human-readable duration into milliseconds (e.g. `500ms`, `30s`, `1h30m`, `2d`).
+///
+/// Throws `.invalid_value` if a non-zero duration is smaller than 1ms (avoiding silent truncation to `0`).
++ fn parse_duration_ms(input: local &[u8]) uint !Error {
+    let ns = parse_duration_ns(input) !>
+    if ns > 0 && ns < 1_000_000 {
+        throw .invalid_value("Duration must be at least 1ms", "")
+    }
+    return ns / 1_000_000
+}
+
+/// Parses a human-readable byte size into bytes (e.g. `512`, `10KB`, `10KiB`, `5M`, `1.5GB`, `2GiB`).
+///
+/// SI units (`KB`, `MB`, `GB`, `TB`, `PB`) use powers of 1000.
+/// Binary units (`K`/`KiB`, `M`/`MiB`, `G`/`GiB`, `T`/`TiB`, `P`/`PiB`) use powers of 1024.
+/// Bare numbers and `B` are treated as bytes.
++ fn parse_size(input: local &[u8]) uint !Error {
+    let at: uint = 0
+    let end = input.length
+    while at < end && is_ascii_space(input[at]) : at++
+    while end > at && is_ascii_space(input[end - 1]) : end--
+    if at >= end : throw .invalid_value("Size cannot be empty", "")
+
+    let int_part: uint = 0
+    let frac_part: uint = 0
+    let frac_scale: uint = 1
+    let digits: uint = 0
+    let frac_digits: uint = 0
+    let has_dot = false
+
+    while at < end && input[at] >= '0' && input[at] <= '9' {
+        let d = (input[at] - '0').to(uint)
+        int_part = mul_add_checked(int_part, 10, d) ! {
+            throw .invalid_value("Size overflows maximum range", "")
+        }
+        digits++
+        at++
+    }
+    if at < end && input[at] == '.' {
+        has_dot = true
+        at++
+        while at < end && input[at] >= '0' && input[at] <= '9' {
+            let d = (input[at] - '0').to(uint)
+            if frac_digits < 9 {
+                frac_part = frac_part * 10 + d
+                frac_scale *= 10
+            }
+            frac_digits++
+            at++
+        }
+        if frac_digits == 0 && digits == 0 {
+            throw .invalid_value("Invalid size number", "")
+        }
+    }
+    if digits == 0 && frac_digits == 0 {
+        throw .invalid_value("Invalid size format", "")
+    }
+
+    // Allow optional whitespace between number and unit (e.g. `10 MB`)
+    while at < end && is_ascii_space(input[at]) : at++
+
+    let unit_start = at
+    let unit_len = end - unit_start
+    let mult: uint = 1
+    if unit_len > 0 {
+        mult = size_unit_bytes(input, unit_start, unit_len) !>
+    }
+    if mult == 1 && has_dot && frac_part > 0 {
+        throw .invalid_value("Byte size cannot be fractional", "")
+    }
+
+    return scale_decimal_checked(int_part, frac_part, frac_scale, mult) ! {
+        throw .invalid_value("Size overflows maximum range", "")
+    }
+}
+
+// Parses an unsigned integer strictly (rejecting empty strings, leading signs, whitespace, and overflow).
+fn parse_uint_strict(text: String) uint !Error {
+    if text.length == 0 : throw .invalid_value("empty", "")
+    let i: uint = 0
+    while i < text.length {
+        if !text[i].is_number() : throw .invalid_value("not digits", "")
+        i++
+    }
+    return text.to_uint() ! {
+        throw .invalid_value("overflow", "")
+    }
+}
+
+fn duration_unit_ns(input: local &[u8], start: uint, len: uint) uint !Error {
+    if bytes_eq_ascii_ci(input, start, len, "ns") : return 1
+    if bytes_eq_ascii_ci(input, start, len, "us") : return 1_000
+    if len == 3 && input[start] == 0xC2 && input[start + 1] == 0xB5 && (input[start + 2] == 's' || input[start + 2] == 'S') {
+        return 1_000
+    }
+    if bytes_eq_ascii_ci(input, start, len, "ms") : return 1_000_000
+    if bytes_eq_ascii_ci(input, start, len, "s") : return 1_000_000_000
+    if bytes_eq_ascii_ci(input, start, len, "m") : return 60_000_000_000
+    if bytes_eq_ascii_ci(input, start, len, "h") : return 3_600_000_000_000
+    if bytes_eq_ascii_ci(input, start, len, "d") : return 86_400_000_000_000
+    if bytes_eq_ascii_ci(input, start, len, "w") : return 604_800_000_000_000
+    throw .invalid_value("Unknown duration unit (expected ns, us, ms, s, m, h, d, w)", "")
+}
+
+fn size_unit_bytes(input: local &[u8], start: uint, len: uint) uint !Error {
+    if bytes_eq_ascii_ci(input, start, len, "b") : return 1
+    if bytes_eq_ascii_ci(input, start, len, "kb") : return 1_000
+    if bytes_eq_ascii_ci(input, start, len, "mb") : return 1_000_000
+    if bytes_eq_ascii_ci(input, start, len, "gb") : return 1_000_000_000
+    if bytes_eq_ascii_ci(input, start, len, "tb") : return 1_000_000_000_000
+    if bytes_eq_ascii_ci(input, start, len, "pb") : return 1_000_000_000_000_000
+    if bytes_eq_ascii_ci(input, start, len, "k") || bytes_eq_ascii_ci(input, start, len, "kib") : return 1024
+    if bytes_eq_ascii_ci(input, start, len, "m") || bytes_eq_ascii_ci(input, start, len, "mib") : return 1024 * 1024
+    if bytes_eq_ascii_ci(input, start, len, "g") || bytes_eq_ascii_ci(input, start, len, "gib") : return 1024 * 1024 * 1024
+    if bytes_eq_ascii_ci(input, start, len, "t") || bytes_eq_ascii_ci(input, start, len, "tib") : return 1024 * 1024 * 1024 * 1024
+    if bytes_eq_ascii_ci(input, start, len, "p") || bytes_eq_ascii_ci(input, start, len, "pib") : return 1024 * 1024 * 1024 * 1024 * 1024
+    throw .invalid_value("Unknown size unit (expected B, K/KiB/KB, M/MiB/MB, G/GiB/GB, T/TiB/TB, P/PiB/PB)", "")
+}
+
+fn is_ascii_space(b: u8) bool {
+    return b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+fn ascii_lower_byte(b: u8) u8 {
+    if b >= 'A' && b <= 'Z' : return b + 32
+    return b
+}
+
+fn bytes_eq_ascii_ci(input: local &[u8], start: uint, len: uint, expected_lower: String) bool {
+    if len != expected_lower.length : return false
+    let i: uint = 0
+    while i < len {
+        if ascii_lower_byte(input[start + i]) != expected_lower[i] : return false
+        i++
+    }
+    return true
+}
+
+fn add_checked(a: uint, b: uint) uint !Error {
+    if b > uint.$max - a : throw .invalid_value("overflow", "")
+    return a + b
+}
+
+fn mul_checked(a: uint, b: uint) uint !Error {
+    if a == 0 || b == 0 : return 0
+    if a > uint.$max / b : throw .invalid_value("overflow", "")
+    return a * b
+}
+
+fn mul_add_checked(a: uint, m: uint, add: uint) uint !Error {
+    let prod = mul_checked(a, m) !>
+    return add_checked(prod, add) !>
+}
+
+// Computes `int_part * mult + floor(frac_part * mult / frac_scale)` with overflow checks.
+fn scale_decimal_checked(int_part: uint, frac_part: uint, frac_scale: uint, mult: uint) uint !Error {
+    let whole = mul_checked(int_part, mult) !>
+    if frac_part == 0 : return whole
+    // Compute `(frac_part * mult) / frac_scale` safely even when `mult` is large
+    let q = mult / frac_scale
+    let r = mult % frac_scale
+    let part1 = mul_checked(frac_part, q) !>
+    let part2 = (frac_part * r) / frac_scale
+    let frac_val = add_checked(part1, part2) !>
+    return add_checked(whole, frac_val) !>
+}
+
+// Resolves the effective environment variable name for a flag, option, or argument.
+// Explicit `env` wins; otherwise derives `<ENV_PREFIX>_<UPPER_UNDERSCORE_NAME>` when `env_prefix` is set.
+fn resolve_env_name(explicit_env: String, name: String, env_prefix: String) String {
+    if explicit_env.length > 0 : return explicit_env
+    if env_prefix.length == 0 || name.length == 0 : return ""
+    let need_sep = !env_prefix.ends_with("_")
+    let out = ByteBuffer.new(env_prefix.length + (need_sep ? 1 : 0) + name.length)
+    out.write(env_prefix)
+    if need_sep : out.write_byte('_')
+    let i: uint = 0
+    while i < name.length {
+        let b = name[i]
+        if b == '-' {
+            out.write_byte('_')
+        } else if b >= 'a' && b <= 'z' {
+            out.write_byte(b - 32)
+        } else {
+            out.write_byte(b)
+        }
+        i++
+    }
+    return out.into_string()
+}

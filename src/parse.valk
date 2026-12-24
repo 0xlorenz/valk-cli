@@ -6,7 +6,7 @@ use valk.core
 // The rules are the ones every unix tool follows: `--name value`, `--name=value`, `-n value`,
 // `-abc` for switches written together, `--` for "everything after this is a value", and a `-`
 // on its own is a value (which many tools read as standard input).
-fn parse_command_line(root: Command, args: Array[String], has_version: bool (false)) Context !Error {
+fn parse_command_line(root: Command, args: Array[String], has_version: bool (false), env_prefix: String ("")) Context !Error {
     root.validate() !>
     let command = root
     let index: uint = 1 // the first item is the program itself
@@ -56,6 +56,36 @@ fn parse_command_line(root: Command, args: Array[String], has_version: bool (fal
             }
 
             let flag = command.find_flag(name)
+            let neg_flag: ?Flag = null
+            let option: ?Option = null
+
+            // Resolve on current command, falling back to default_command chain if not declared here
+            let depth: uint = 0
+            while true {
+                flag = command.find_flag(name)
+                if isset(flag) : break
+                if name.starts_with("no-") && name.length > 3 {
+                    let base = name.range(3, name.length - 3)
+                    let cand = command.find_flag(base)
+                    if isset(cand) && cand.negatable {
+                        neg_flag = cand
+                        break
+                    }
+                }
+                option = command.find_option(name)
+                if isset(option) : break
+                if command.default_command.length > 0 && depth < MAX_COMMAND_DEPTH {
+                    let def_sub = command.find(command.default_command)
+                    if isset(def_sub) {
+                        command = def_sub
+                        context.command = def_sub
+                        depth++
+                        continue
+                    }
+                }
+                break
+            }
+
             if isset(flag) {
                 if isset(value) {
                     throw .usage("--" + name + " is a switch and takes no value", command.path())
@@ -64,21 +94,15 @@ fn parse_command_line(root: Command, args: Array[String], has_version: bool (fal
                 continue
             }
 
-            // Negatable switch: `--no-<long>`
-            if name.starts_with("no-") && name.length > 3 {
-                let base = name.range(3, name.length - 3)
-                let neg_flag = command.find_flag(base)
-                if isset(neg_flag) && neg_flag.negatable {
-                    if isset(value) {
-                        throw .usage("--" + name + " is a switch and takes no value", command.path())
-                    }
-                    context.given_flags.set(neg_flag.long, false)
-                    context.flag_counts.set(neg_flag.long, 0)
-                    continue
+            if isset(neg_flag) {
+                if isset(value) {
+                    throw .usage("--" + name + " is a switch and takes no value", command.path())
                 }
+                context.given_flags.set(neg_flag.long, false)
+                context.flag_counts.set(neg_flag.long, 0)
+                continue
             }
 
-            let option = command.find_option(name)
             if !isset(option) : unknown_flag(command, "--" + name)
             if !isset(value) {
                 if index >= args.length : throw .missing_value("--" + name + " needs a value", command.path())
@@ -96,6 +120,24 @@ fn parse_command_line(root: Command, args: Array[String], has_version: bool (fal
                 context.command = sub
                 continue
             }
+            // If this command delegates to a default subcommand, switch now and check subcommands under it
+            let depth: uint = 0
+            let switched = false
+            while command.default_command.length > 0 && depth < MAX_COMMAND_DEPTH {
+                let def_sub = command.find(command.default_command)
+                if !isset(def_sub) : break
+                command = def_sub
+                context.command = def_sub
+                depth++
+                let nested_sub = command.find(word)
+                if isset(nested_sub) {
+                    command = nested_sub
+                    context.command = nested_sub
+                    switched = true
+                    break
+                }
+            }
+            if switched : continue
         }
 
         // A negative number is a value, unless the command uses digits as letters
@@ -114,19 +156,40 @@ fn parse_command_line(root: Command, args: Array[String], has_version: bool (fal
                 let letter = letters.range(at, clen)
                 at += clen
                 let flag = command.find_short_flag(letter)
-                if isset(flag) {
-                    record_flag(context, flag.long)
-                    continue
+                let option: ?Option = null
+                if !isset(flag) {
+                    option = command.find_short_option(letter)
                 }
-                let option = command.find_short_option(letter)
-                if !isset(option) {
+                if !isset(flag) && !isset(option) {
                     // `-h` asks for help, unless the command uses the letter itself
                     if letter == "h" {
                         context.help_asked = true
                         return context
                     }
-                    unknown_flag(command, "-" + letter)
+                    // `-V` asks for version on root when version is configured and unclaimed
+                    if letter == "V" && has_version && !isset(command.parent) && !isset(command.find_flag("version")) && !isset(command.find_option("version")) {
+                        context.version_asked = true
+                        return context
+                    }
+                    // Fall back to default_command if present before reporting unknown short flag
+                    let depth: uint = 0
+                    while command.default_command.length > 0 && depth < MAX_COMMAND_DEPTH {
+                        let def_sub = command.find(command.default_command)
+                        if !isset(def_sub) : break
+                        command = def_sub
+                        context.command = def_sub
+                        depth++
+                        flag = command.find_short_flag(letter)
+                        if isset(flag) : break
+                        option = command.find_short_option(letter)
+                        if isset(option) : break
+                    }
                 }
+                if isset(flag) {
+                    record_flag(context, flag.long)
+                    continue
+                }
+                if !isset(option) : unknown_flag(command, "-" + letter)
                 // The rest of the run is the value, or the next word is
                 let value = ""
                 if at < letters.length {
@@ -148,10 +211,22 @@ fn parse_command_line(root: Command, args: Array[String], has_version: bool (fal
     // Help and version are answered without asking for anything else
     if context.help_asked || context.version_asked : return context
 
+    // Resolve default_command if we ended on a command that delegates to one
+    let def_depth: uint = 0
+    while command.default_command.length > 0 && def_depth < MAX_COMMAND_DEPTH {
+        let def_sub = command.find(command.default_command)
+        if !isset(def_sub) : break
+        command = def_sub
+        context.command = def_sub
+        def_depth++
+    }
+
     fill_arguments(context, command, positional) !>
-    read_environment(context, command) !>
+    read_environment(context, command, env_prefix) !>
+    apply_implies(context, command)
     check_required(context, command) !>
     check_constraints(context, command) !>
+    collect_deprecation_warnings(context, command)
     return context
 }
 
@@ -225,11 +300,42 @@ fn attach_command(err: Error, cmd_path: String) Error {
     }
 }
 
-// Adds a value to an option, refusing a second one unless the option may be repeated
-fn add_option_value(context: Context, command: Command, option: Option, value: String) !Error {
+// Zero-copy split of `text` by `delimiter` using `String.range`.
+fn split_by_delimiter(text: String, delimiter: String) Array[String] {
+    let out = Array[String]{}
+    if delimiter.length == 0 {
+        out.append(text)
+        return out
+    }
+    let start: uint = 0
+    let dlen = delimiter.length
+    let i: uint = 0
+    while i + dlen <= text.length {
+        let matched = true
+        let k: uint = 0
+        while k < dlen {
+            if text[i + k] != delimiter[k] {
+                matched = false
+                break
+            }
+            k++
+        }
+        if matched {
+            out.append(text.range(start, i - start))
+            i += dlen
+            start = i
+        } else {
+            i++
+        }
+    }
+    out.append(text.range(start, text.length - start))
+    return out
+}
+
+fn validate_option_item(command: Command, option: Option, value: String, source_label: String) !Error {
     if option.choices.length > 0 && !option.choices.contains(value) {
         throw .invalid_value(
-            "--" + option.long + " takes one of " + option.choices.join(", ") + ", not '" + value + "'",
+            source_label + " takes one of " + option.choices.join(", ") + ", not '" + value + "'",
             command.path()
         )
     }
@@ -239,11 +345,24 @@ fn add_option_value(context: Context, command: Command, option: Option, value: S
             throw attach_command(E, command.path())
         }
     }
+}
+
+// Adds a value to an option, refusing a second one unless the option may be repeated
+fn add_option_value(context: Context, command: Command, option: Option, value: String) !Error {
     let values = context.given_options.get(option.long) ! .{}
     if values.length > 0 && !option.repeated {
         throw .usage("--" + option.long + " was given more than once", command.path())
     }
-    values.append(value)
+    if option.delimiter.length > 0 {
+        let parts = split_by_delimiter(value, option.delimiter)
+        each parts as part {
+            validate_option_item(command, option, part, "--" + option.long) !>
+            values.append(part)
+        }
+    } else {
+        validate_option_item(command, option, value, "--" + option.long) !>
+        values.append(value)
+    }
     context.given_options.set(option.long, values)
 }
 
@@ -264,64 +383,65 @@ fn validate_argument_value(command: Command, argument: Argument, value: String, 
 
 // Options, switches, and arguments that were not given on the CLI may still come from the environment.
 // Zero-allocation ancestor traversal.
-fn read_environment(context: Context, command: Command) !Error {
+fn read_environment(context: Context, command: Command, env_prefix: String) !Error {
     // Own options and flags
     each command.options as option {
-        read_option_env(context, command, option) !>
+        read_option_env(context, command, option, env_prefix) !>
     }
     each command.flags as flag {
-        read_flag_env(context, flag)
+        read_flag_env(context, flag, env_prefix)
     }
     // Inherited global options and flags
     let above = command.parent
     while isset(above) {
         each above.options as option {
-            if option.global : read_option_env(context, command, option) !>
+            if option.global : read_option_env(context, command, option, env_prefix) !>
         }
         each above.flags as flag {
-            if flag.global : read_flag_env(context, flag)
+            if flag.global : read_flag_env(context, flag, env_prefix)
         }
         above = above.parent
     }
     // Own arguments
     each command.arguments as argument {
-        if argument.env.length == 0 : continue
+        let env_name = resolve_env_name(argument.env, argument.name, env_prefix)
+        if env_name.length == 0 : continue
         if context.has_arg(argument.name) : continue
-        let value = core.getenv(argument.env) ! continue
+        let value = core.getenv(env_name) ! continue
         if value.length == 0 : continue
-        validate_argument_value(command, argument, value, argument.env) !>
+        validate_argument_value(command, argument, value, env_name) !>
         context.given_arguments.set(argument.name, Array[String]{ value })
     }
 }
 
-fn read_option_env(context: Context, command: Command, option: Option) !Error {
-    if option.env.length == 0 : return
+fn read_option_env(context: Context, command: Command, option: Option, env_prefix: String) !Error {
+    let env_name = resolve_env_name(option.env, option.long, env_prefix)
+    if env_name.length == 0 : return
     if context.has(option.long) : return
-    let value = core.getenv(option.env) ! return
+    let value = core.getenv(env_name) ! return
     if value.length == 0 : return
-    if option.choices.length > 0 && !option.choices.contains(value) {
-        throw .invalid_value(
-            option.env + " takes one of " + option.choices.join(", ") + ", not '" + value + "'",
-            command.path()
-        )
-    }
-    let validator = option.validate
-    if isset(validator) {
-        validator(value) ! {
-            throw attach_command(E, command.path())
+    let values = Array[String]{}
+    if option.delimiter.length > 0 {
+        let parts = split_by_delimiter(value, option.delimiter)
+        each parts as part {
+            validate_option_item(command, option, part, env_name) !>
+            values.append(part)
         }
+    } else {
+        validate_option_item(command, option, value, env_name) !>
+        values.append(value)
     }
-    let values = Array[String]{ value }
     context.given_options.set(option.long, values)
 }
 
-fn read_flag_env(context: Context, flag: Flag) {
-    if flag.env.length == 0 : return
+fn read_flag_env(context: Context, flag: Flag, env_prefix: String) {
+    let env_name = resolve_env_name(flag.env, flag.long, env_prefix)
+    if env_name.length == 0 : return
     // If explicitly set or negated (`--no-*`) on CLI, CLI wins over environment
     if context.given_flags.has(flag.long) : return
-    let value = core.getenv(flag.env) ! return
-    let lower = value.trim().lower()
-    if lower == "1" || lower == "true" || lower == "yes" || lower == "on" {
+    let value = core.getenv(env_name) ! return
+    let on = parse_bool(value) ! return
+    if on {
         context.given_flags.set(flag.long, true)
         context.flag_counts.set(flag.long, 1)
     }
@@ -331,16 +451,18 @@ fn read_flag_env(context: Context, flag: Flag) {
 // argument they leave empty takes the words after `--`, for values that start with a `-`.
 fn fill_arguments(context: Context, command: Command, positional: Array[String]) !Error {
     let at: uint = 0
+    let rest_at: uint = 0
     each command.arguments as argument {
-        let from_rest = at >= positional.length && argument.required && context.rest.length > 0
+        let from_rest = at >= positional.length && argument.required && rest_at < context.rest.length
         if argument.variadic {
             if from_rest {
-                let items = context.rest.copy()
-                each items as v {
+                let items = Array[String].new(context.rest.length - rest_at)
+                while rest_at < context.rest.length {
+                    let v = context.rest.get(rest_at++) ! ""
                     validate_argument_value(command, argument, v, "<" + argument.name + ">") !>
+                    items.append(v)
                 }
                 context.given_arguments.set(argument.name, items)
-                context.rest.clear()
                 continue
             }
             let rest = Array[String]{}
@@ -353,7 +475,7 @@ fn fill_arguments(context: Context, command: Command, positional: Array[String])
             continue
         }
         if from_rest {
-            let v = context.rest.pop_first() ! ""
+            let v = context.rest.get(rest_at++) ! ""
             validate_argument_value(command, argument, v, "<" + argument.name + ">") !>
             context.given_arguments.set(argument.name, Array[String]{ v })
             continue
@@ -365,11 +487,54 @@ fn fill_arguments(context: Context, command: Command, positional: Array[String])
         context.given_arguments.set(argument.name, values)
     }
 
+    if rest_at > 0 {
+        if rest_at >= context.rest.length {
+            context.rest.clear()
+        } else {
+            let rem = context.rest.range(rest_at, context.rest.length - rest_at)
+            context.rest.clear()
+            context.rest.append_many(rem)
+        }
+    }
+
     if at < positional.length {
         let extra = positional.get(at) ! ""
         if command.commands.length > 0 : unknown_command(command, extra)
         throw .usage("This command takes no argument '" + extra + "'", command.path())
     }
+}
+
+// Applies `Flag.implies` transitively without overriding explicit `--no-*` negations.
+fn apply_implies(context: Context, command: Command) {
+    let changed = true
+    let passes: uint = 0
+    while changed && passes < 64 {
+        changed = false
+        passes++
+        each command.flags as flag {
+            if apply_flag_implies(context, flag) : changed = true
+        }
+        let above = command.parent
+        while isset(above) {
+            each above.flags as flag {
+                if flag.global && apply_flag_implies(context, flag) : changed = true
+            }
+            above = above.parent
+        }
+    }
+}
+
+fn apply_flag_implies(context: Context, flag: Flag) bool {
+    if flag.implies.length == 0 || !context.flag(flag.long) : return false
+    let changed = false
+    each flag.implies as target {
+        if !context.given_flags.has(target) {
+            context.given_flags.set(target, true)
+            context.flag_counts.set(target, 1)
+            changed = true
+        }
+    }
+    return changed
 }
 
 // Everything the command says it needs must be there (zero-allocation traversal)
@@ -398,13 +563,16 @@ fn check_required(context: Context, command: Command) !Error {
     }
 }
 
-// Checks `conflicts` and `requires` constraints across own and inherited global flags/options
+// Checks `conflicts`, `requires`, and `OptionGroup` constraints across own and inherited global flags/options
 fn check_constraints(context: Context, command: Command) !Error {
     each command.flags as flag {
         if context.flag(flag.long) : check_item_constraints(context, command, flag.long, flag.conflicts, flag.requires) !>
     }
     each command.options as option {
         if context.has(option.long) : check_item_constraints(context, command, option.long, option.conflicts, option.requires) !>
+    }
+    each command.groups as grp {
+        check_group_constraint(context, command, grp) !>
     }
     let above = command.parent
     while isset(above) {
@@ -413,6 +581,102 @@ fn check_constraints(context: Context, command: Command) !Error {
         }
         each above.options as option {
             if option.global && context.has(option.long) : check_item_constraints(context, command, option.long, option.conflicts, option.requires) !>
+        }
+        each above.groups as grp {
+            if group_applies_to(command, grp) {
+                check_group_constraint(context, command, grp) !>
+            }
+        }
+        above = above.parent
+    }
+}
+
+fn group_applies_to(command: Command, grp: OptionGroup) bool {
+    each grp.members as member {
+        if !isset(command.find_flag(member)) && !isset(command.find_option(member)) : return false
+    }
+    return true
+}
+
+fn check_group_constraint(context: Context, command: Command, grp: OptionGroup) !Error {
+    let given_first = ""
+    let given_second = ""
+    let given_count: uint = 0
+    let satisfied_count: uint = 0
+    let first_missing = ""
+
+    each grp.members as member {
+        let explicitly_given = context.flag(member) || context.has(member)
+        let satisfied = explicitly_given
+        if !satisfied {
+            let opt = command.find_option(member)
+            if isset(opt) && opt.default.length > 0 : satisfied = true
+        }
+        if explicitly_given {
+            if given_count == 0 {
+                given_first = member
+            } else if given_count == 1 {
+                given_second = member
+            }
+            given_count++
+        }
+        if satisfied {
+            satisfied_count++
+        } else if first_missing.length == 0 {
+            first_missing = member
+        }
+    }
+
+    if grp.exclusive && given_count > 1 {
+        let prefix = grp.name.length > 0 ? grp.name + ": " : ""
+        throw .usage(prefix + "--" + given_first + " cannot be used with --" + given_second, command.path())
+    }
+    if grp.required && satisfied_count == 0 {
+        let list = format_option_list(grp.members)
+        let prefix = grp.name.length > 0 ? grp.name + ": " : ""
+        throw .missing_argument(prefix + "one of " + list + " is required", command.path())
+    }
+    if grp.all_or_none && given_count > 0 && first_missing.length > 0 {
+        let prefix = grp.name.length > 0 ? grp.name + ": " : ""
+        throw .missing_argument(prefix + "--" + given_first + " requires --" + first_missing, command.path())
+    }
+}
+
+fn format_option_list(members: Array[String]) String {
+    let out = ByteBuffer.new(32)
+    each members as m, i {
+        if i > 0 : out.write(", ")
+        out.write("--")
+        out.write(m)
+    }
+    return out.into_string()
+}
+
+fn collect_deprecation_warnings(context: Context, command: Command) {
+    if command.deprecated.length > 0 {
+        context.warnings.append("Command '" + command.path() + "' is deprecated: " + command.deprecated)
+    }
+    each command.flags as flag {
+        if flag.deprecated.length > 0 && context.given_flags.has(flag.long) {
+            context.warnings.append("--" + flag.long + " is deprecated: " + flag.deprecated)
+        }
+    }
+    each command.options as option {
+        if option.deprecated.length > 0 && context.has(option.long) {
+            context.warnings.append("--" + option.long + " is deprecated: " + option.deprecated)
+        }
+    }
+    let above = command.parent
+    while isset(above) {
+        each above.flags as flag {
+            if flag.global && flag.deprecated.length > 0 && context.given_flags.has(flag.long) {
+                context.warnings.append("--" + flag.long + " is deprecated: " + flag.deprecated)
+            }
+        }
+        each above.options as option {
+            if option.global && option.deprecated.length > 0 && context.has(option.long) {
+                context.warnings.append("--" + option.long + " is deprecated: " + option.deprecated)
+            }
         }
         above = above.parent
     }

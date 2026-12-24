@@ -31,6 +31,10 @@ use valk.io
     + colors: ?bool (null)
     /// Optional maximum column width for wrapping long help descriptions (`0` disables wrapping).
     + help_width: uint (0)
+    /// Optional environment variable prefix (e.g. `"MYAPP"` -> `MYAPP_PORT` for `--port` when no explicit `env` is set).
+    + env_prefix: String ("")
+    /// When true, `@file` tokens before `--` are expanded from response files during `parse()` and `run()`.
+    + expand_argfiles: bool (false)
 
     /// Creates a program with a root command of the same name.
     + static fn new(name: String, summary: String (""), version: String ("")) App {
@@ -79,7 +83,12 @@ use valk.io
             return 0
         }
 
-        let context = parse_command_line(this.root, args, this.version.length > 0) ! {
+        let effective_args = this.expand_argfiles ? (expand_argfiles(args) ! {
+            this.write_error(E.message, this.root.path())
+            return 2
+        }) : args
+
+        let context = parse_command_line(this.root, effective_args, this.version.length > 0, this.env_prefix) ! {
             this.write_error(E.message, E.command)
             return 2
         }
@@ -95,14 +104,19 @@ use valk.io
             return 0
         }
         if context.help_asked {
-            help_text_into(command, this.out, this.version, this.colors, this.help_width)
+            help_text_into(command, this.out, this.version, this.colors, this.help_width, this.env_prefix)
             return 0
+        }
+
+        // Emit any deprecation warnings before running
+        each context.warnings as warn {
+            this.write_warning(warn)
         }
 
         let handler = command.run
         if !isset(handler) {
             // A command that only holds other commands shows what they are
-            help_text_into(command, this.out, this.version, this.colors, this.help_width)
+            help_text_into(command, this.out, this.version, this.colors, this.help_width, this.env_prefix)
             return command.commands.length > 0 ? 1 : 0
         }
 
@@ -156,19 +170,20 @@ use valk.io
 
     /// Reads the command line without running anything, for a program that answers by itself.
     + fn parse(args: Array[String]) Context !Error {
-        return parse_command_line(this.root, args, this.version.length > 0) !>
+        let effective_args = this.expand_argfiles ? (expand_argfiles(args) !>) : args
+        return parse_command_line(this.root, effective_args, this.version.length > 0, this.env_prefix) !>
     }
 
     /// Returns the help text of the root command.
     + fn help() String {
         let out = ByteBuffer.new(512)
         this.help_into(out)
-        return out.to_string()
+        return out.into_string()
     }
 
     /// Writes the help text of the root command directly into `out`.
     + fn help_into(out: io.Writer) {
-        help_text_into(this.root, out, this.version, this.colors, this.help_width)
+        help_text_into(this.root, out, this.version, this.colors, this.help_width, this.env_prefix)
     }
 
     /// Adds a built-in `help [command...]` subcommand that prints help for the root or any nested subcommand.
@@ -183,7 +198,7 @@ use valk.io
                 if !isset(sub) : unknown_command(target, part)
                 target = sub
             }
-            help_text_into(target, app.out, app.version, app.colors, app.help_width)
+            help_text_into(target, app.out, app.version, app.colors, app.help_width, app.env_prefix)
             return 0
         })
         cmd.complete_argument("command", fn(words: Array[String]) Array[String] {
@@ -214,6 +229,13 @@ use valk.io
     fn write(text: String) {
         this.out.write(text) _
         if !text.ends_with("\n") : this.out.write("\n") _
+    }
+
+    fn write_warning(message: String) {
+        let col = resolve_colors(this.colors, true)
+        this.errors.write(col ? "warning: ".ansi.yellow(true) : "warning: ") _
+        this.errors.write(message) _
+        this.errors.write("\n") _
     }
 
     // An error the person who typed the command should read: what went wrong, then how the

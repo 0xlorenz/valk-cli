@@ -4,7 +4,7 @@ Command line parsing for [Valk](https://valk-lang.dev): options, subcommands, ar
 completion, streaming writers, a zero-allocation tokenizer, and the help text that goes with them.
 Purely written in Valk, with no os-package dependencies.
 
-Requires Valk 0.10.0 or newer.
+Requires Valk 0.12.0 or newer.
 
 ## Install
 
@@ -85,6 +85,8 @@ app.root.add_flag(cli.Flag {
     help: "Colorize output"
     env: "TOOL_COLOR"
     negatable: true               // accepts --color and --no-color
+    implies: .{ "ansi" }          // automatically turns on --ansi unless --no-ansi is given
+    group: "Display"              // custom help section heading
     global: true
 })
 
@@ -103,6 +105,17 @@ app.root.add_option(cli.Option {
     }
 })
 
+app.root.add_option(cli.Option {
+    long: "tags"
+    delimiter: ","                // splits `--tags a,b,c` (and env vars) into multiple values
+    repeated: true
+})
+
+// Option groups
+app.root.mutually_exclusive(.{ "json", "yaml", "toml" }, false, "format")
+app.root.require_one_of(.{ "file", "url" }, "source")
+app.root.require_together(.{ "tls-cert", "tls-key" }, "tls")
+
 app.root.add_argument(cli.Argument {
     name: "env"
     help: "Target environment"
@@ -113,13 +126,18 @@ app.root.add_argument(cli.Argument {
 ```
 
 What is typed on the command line wins over the environment (including `--no-*` overriding a
-truthy env var), which wins over the default. Flag environment variables accept `1`, `true`, `yes`,
-and `on` case-insensitively.
+truthy env var), which wins over the default. Set `app.env_prefix = "TOOL"` to auto-derive
+environment variables (e.g. `TOOL_LOG_LEVEL` for `--log-level`) whenever no explicit `env` is set.
+Flag environment variables accept `1`, `true`, `yes`, and `on` case-insensitively.
+
+Set `app.expand_argfiles = true` to expand `@file` response files before `--` (with nested
+relative includes, `#` comments, and shell quoting), or call `cli.expand_argfiles` / `cli.split_args`
+directly.
 
 `Command.validate()` (also run automatically during `parse()`) validates command trees for
 duplicate names/shorts/aliases, invalid short letters, non-last variadic arguments, required
-arguments after optional ones, defaults outside `choices`, global clashes, and invalid constraint
-targets.
+arguments after optional ones, defaults outside `choices`, global clashes, unknown default
+subcommands, and invalid constraint/group/implies targets.
 
 ## Reading what was given
 
@@ -130,21 +148,29 @@ ctx.flag("verbose")            // whether a switch was given (or enabled by env)
 ctx.count("verbose")           // how many times a switch was given (e.g. `-vvv` -> 3)
 ctx.has("output")              // whether an option was given via CLI or env
 ctx.value("output")            // the value, else the environment, else the default
-ctx.values("include")          // every value of a repeatable option
+ctx.values("include")          // every value of a repeatable or delimited option
 ctx.int("times", 1) !>         // signed whole number (`invalid_value` on non-number or explicit `""`)
 ctx.uint("port", 8080) !>      // unsigned whole number
 ctx.float("ratio", 1.0) !>     // floating-point number
-ctx.ints("id") !>              // repeatable option values as Array[int]
-ctx.uints("port") !>           // repeatable option values as Array[uint]
-ctx.floats("weight") !>        // repeatable option values as Array[float]
+ctx.bool("tls", false) !>      // boolean (`true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`)
+ctx.duration_ms("timeout") !>  // duration in milliseconds (`500ms`, `30s`, `1h30m`, `2d`)
+ctx.duration_ns("timeout") !>  // duration in nanoseconds (`100ns`, `50us`, `500ms`, `30s`)
+ctx.size("max-mem") !>         // byte size (`512`, `10KB`, `10KiB`, `1.5GB`, `2GiB`)
+ctx.map("define") !>           // `key=value` entries parsed into `Map[String]`
+ctx.ints("id") !>              // repeatable/delimited option values as Array[int]
+ctx.uints("port") !>           // repeatable/delimited option values as Array[uint]
+ctx.floats("weight") !>        // repeatable/delimited option values as Array[float]
 ctx.has_arg("source")          // whether an argument was given via CLI or env
 ctx.arg("source")              // an argument by name (else env, else default, else fallback)
-ctx.arg_int("count", 0) !>     // typed argument getters
-ctx.arg_uint("count", 0) !>
-ctx.arg_float("scale", 1.0) !>
+ctx.arg_int("count", 0) !>     // typed argument getters (also arg_uint, arg_float, arg_bool,
+ctx.arg_duration_ms("wait") !> //   arg_duration_ms, arg_duration_ns, arg_size)
 ctx.args("extra")              // every value of a variadic argument
 ctx.rest                       // whatever followed `--`
+ctx.warnings                   // deprecation warnings collected during parse
 ```
+
+Standalone zero-allocation parsers are also available: `cli.parse_bool`, `cli.parse_duration_ms`,
+`cli.parse_duration_ns`, and `cli.parse_size`.
 
 ## Subcommands, aliases, hidden items, and hooks
 
@@ -165,8 +191,14 @@ app.root.command(remote)
 
 - **Aliases**: `cmd.alias("rm")` / `cmd.with_aliases(.{ "rm", "del" })` work in `find`, parsing,
   help text (`remove, rm, del`), and typo suggestions.
+- **Default subcommand**: set `cmd.default_command = "run"` so bare invocations or flags/arguments
+  not belonging to the parent automatically route to that subcommand.
+- **Deprecated items**: set `deprecated: "use --new instead"` on `Command`, `Flag`, or `Option` to
+  annotate help text and emit warnings via `ctx.warnings` / `app.errors`.
 - **Hidden items**: set `hidden: true` on `Command`, `Flag`, or `Option` to hide internal or
   deprecated items from help text, completions, and typo suggestions while still accepting them.
+- **Help grouping**: set `group: "Output options"` on `Command`, `Flag`, or `Option` to organize
+  help text into aligned custom sections.
 - **Global options**: mark `global: true` on a `Flag` or `Option` so every subcommand below
   accepts it (`vcs -v remote rm origin` and `vcs remote rm -v origin`).
 - **Lifecycle hooks**: `cmd.on_before_run(fn(ctx) !Error)` runs top-down from root to leaf before
@@ -175,11 +207,11 @@ app.root.command(remote)
 - **Built-in `help` command**: `app.add_help_command()` adds `mytool help [command...]` with tab
   completion.
 
-## Help and errors
+## Help, docs, and errors
 
-`--help` and `-h` print the help of the command they follow; `--version` prints the version on
-the root command when `app.version` is non-empty. A command that declares `-h`, `--help`, or
-`--version` itself keeps them for its own use.
+`--help` and `-h` print the help of the command they follow; `--version` and `-V` print the version
+on the root command when `app.version` is non-empty. A command that declares `-h`, `--help`, `-V`,
+or `--version` itself keeps them for its own use.
 
 Commands support rich help sections:
 
@@ -191,6 +223,8 @@ cmd.footer = "See https://example.com for docs."
 ```
 
 - `app.help()` and `cli.help_text(cmd, version)` render help as a `String`.
+- `app.markdown()` / `app.markdown_into(out)` generate Markdown documentation for the full command tree.
+- `app.man_page()` / `app.man_page_into(out)` generate a Unix man page (troff/roff format).
 - `app.colors = false` (or `true`) overrides colours per `App` without mutating global
   `cli.colors` (great for parallel tests). By default stdout and stderr each follow their own TTY
   and `NO_COLOR`.
@@ -217,7 +251,8 @@ mytool completion powershell | Out-String | Invoke-Expression
 ```
 
 You can also generate scripts programmatically via `app.completion_script(cli.Shell.bash)` (with
-`cli.Shell.bash`, `cli.Shell.zsh`, `cli.Shell.fish`) or `app.completion_script_for("powershell")`.
+`cli.Shell.bash`, `cli.Shell.zsh`, `cli.Shell.fish`, `cli.Shell.powershell`) or
+`app.completion_script_for("powershell")`.
 
 Out of the box completion handles subcommands (with summaries as descriptions in zsh, fish, and
 PowerShell), long/short/negatable option names, global options before or after subcommands,
@@ -251,6 +286,8 @@ cmd.path_into(out)
 cmd.usage_into(out)
 cli.help_text_into(cmd, out, app.version, app.colors, app.help_width)
 app.help_into(out)
+app.markdown_into(out)
+app.man_page_into(out)
 app.completion_script_into(cli.Shell.bash, out)
 app.completion_script_for_into("powershell", out) !>
 ```

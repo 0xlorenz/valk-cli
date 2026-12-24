@@ -85,6 +85,18 @@
         return this.args.length - this.index
     }
 
+    /// Consumes and returns all remaining unconsumed words in `args`.
+    + fn rest() Array[String] {
+        this.cluster = ""
+        this.cluster_at = 0
+        this.has_inline = false
+        this.inline_val = ""
+        if this.index >= this.args.length : return .{}
+        let out = this.args.range(this.index, this.args.length - this.index)
+        this.index = this.args.length
+        return out
+    }
+
     /// Returns the inline value from `--name=value` if present on the current `.long` token, without consuming the next arg.
     + fn inline_value() ?String {
         if this.has_inline : return this.inline_val
