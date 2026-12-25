@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1368 826" width="769" height="464" role="img" aria-label="valk-cli — dynamic tab completion &amp; shell scripts">
+<style>
+  .t { font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', 'Cascadia Code', 'DejaVu Sans Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 26.5px; white-space: pre; }
+  .tb { font-weight: 700; }
+  .td { fill-opacity: 0.62; }
+  .chrome { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif; font-size: 20px; font-weight: 500; }
+</style>
+<rect x="1" y="1" width="1366" height="824" rx="18" fill="#181825" stroke="#313244" stroke-width="2"/>
+<clipPath id="tbclip"><rect x="2" y="2" width="1364" height="46" rx="17"/></clipPath>
+<rect x="2" y="2" width="1364" height="46" fill="#11111b" clip-path="url(#tbclip)"/>
+<rect x="2" y="30" width="1364" height="18" fill="#11111b"/>
+<line x1="2" y1="48" x2="1366" y2="48" stroke="#313244" stroke-width="1.5"/>
+<circle cx="30" cy="25" r="8" fill="#f38ba8"/>
+<circle cx="56" cy="25" r="8" fill="#f9e2af"/>
+<circle cx="82" cy="25" r="8" fill="#a6e3a1"/>
+<text x="684" y="32" text-anchor="middle" fill="#9399b2" class="chrome">valk-cli — dynamic tab completion &amp; shell scripts</text>
+<text x="28" y="88" fill="#a6e3a1" class="t tb" xml:space="preserve">$</text>
+<text x="60" y="88" fill="#cdd6f4" class="t tb" xml:space="preserve">forge __complete_desc forge de</text>
+<text x="28" y="120" fill="#cdd6f4" class="t" xml:space="preserve">default</text>
+<text x="28" y="152" fill="#cdd6f4" class="t" xml:space="preserve">deploy  Deploy a service to an environment</text>
+<text x="28" y="216" fill="#a6e3a1" class="t tb" xml:space="preserve">$</text>
+<text x="60" y="216" fill="#cdd6f4" class="t tb" xml:space="preserve">forge __complete_desc forge deploy --env &quot;&quot;</text>
+<text x="28" y="248" fill="#cdd6f4" class="t" xml:space="preserve">default</text>
+<text x="28" y="280" fill="#cdd6f4" class="t" xml:space="preserve">dev</text>
+<text x="28" y="312" fill="#cdd6f4" class="t" xml:space="preserve">staging</text>
+<text x="28" y="344" fill="#cdd6f4" class="t" xml:space="preserve">prod</text>
+<text x="28" y="408" fill="#a6e3a1" class="t tb" xml:space="preserve">$</text>
+<text x="60" y="408" fill="#cdd6f4" class="t tb" xml:space="preserve">forge completion fish | head -n 12</text>
+<text x="28" y="440" fill="#89dceb" class="t" xml:space="preserve">function __forge_complete</text>
+<text x="28" y="472" fill="#89dceb" class="t" xml:space="preserve">    set -l tokens (commandline -opc)</text>
+<text x="28" y="504" fill="#89dceb" class="t" xml:space="preserve">    set -l current (commandline -ct)</text>
+<text x="28" y="536" fill="#89dceb" class="t" xml:space="preserve">    set -l lines (forge __complete_desc $tokens $current 2&gt;/dev/null)</text>
+<text x="28" y="568" fill="#89dceb" class="t" xml:space="preserve">    if test (count $lines) -eq 0</text>
+<text x="28" y="600" fill="#89dceb" class="t" xml:space="preserve">        __fish_complete_path &quot;$current&quot;</text>
+<text x="28" y="632" fill="#89dceb" class="t" xml:space="preserve">        return</text>
+<text x="28" y="664" fill="#89dceb" class="t" xml:space="preserve">    end</text>
+<text x="28" y="696" fill="#89dceb" class="t" xml:space="preserve">    set -l mode $lines[1]</text>
+<text x="28" y="728" fill="#89dceb" class="t" xml:space="preserve">    if test (count $lines) -gt 1</text>
+<text x="28" y="760" fill="#89dceb" class="t" xml:space="preserve">        printf '%s\n' $lines[2..-1]</text>
+<text x="28" y="792" fill="#89dceb" class="t" xml:space="preserve">    else if test &quot;$mode&quot; = &quot;directories&quot;</text>
+</svg>

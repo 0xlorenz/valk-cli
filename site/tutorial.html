@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Step-by-Step Guide — valk-cli</title>
+  <meta name="description" content="Build a complete multi-subcommand CLI in Valk step by step: options, subcommands, hooks, help, errors, shell tab completion, and zero-alloc scanning." />
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button class="menu-toggle" aria-label="Toggle sidebar">☰</button>
+        <a href="index.html" class="brand">
+          <span class="brand-mark">$_</span>
+          <span>valk-cli</span>
+          <span class="brand-ver">v0.4</span>
+        </a>
+      </div>
+      <nav class="topbar-nav">
+        <a href="index.html">Overview</a>
+        <a href="tutorial.html" class="active">Guide</a>
+        <a href="gallery.html">Recipes</a>
+        <a href="https://github.com/0xlorenz/valk-cli" class="hide-xs" target="_blank" rel="noopener">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar" aria-label="Documentation navigation">
+      <div class="nav-group">
+        <div class="nav-group-title">Start Here</div>
+        <a href="index.html">Overview &amp; Install</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Step-by-Step Guide</div>
+        <a href="#setup" class="active"><span class="step-n">0</span> Project Setup</a>
+        <a href="#step-1"><span class="step-n">1</span> Options, Flags &amp; Args</a>
+        <a href="#step-2"><span class="step-n">2</span> Subcommands &amp; Hooks</a>
+        <a href="#step-3"><span class="step-n">3</span> Help &amp; Friendly Errors</a>
+        <a href="#step-4"><span class="step-n">4</span> Shell Tab Completion</a>
+        <a href="#step-5"><span class="step-n">5</span> Tokenizer &amp; Streaming</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Recipes &amp; Reference</div>
+        <a href="gallery.html#options">Options, Flags &amp; Groups</a>
+        <a href="gallery.html#getters">Typed Getters &amp; Parsers</a>
+        <a href="gallery.html#env">Env Fallbacks &amp; Argfiles</a>
+        <a href="gallery.html#subcommands">Subcommands &amp; Hooks</a>
+        <a href="gallery.html#docs">Help, Man &amp; Markdown</a>
+        <a href="gallery.html#completion">Shell Tab Completion</a>
+        <a href="gallery.html#scanner">Zero-Alloc Scanner</a>
+        <a href="gallery.html#testing">Errors &amp; Testing</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Reference</div>
+        <a href="https://github.com/0xlorenz/valk-cli/blob/main/docs/api.md" target="_blank" rel="noopener">API Reference ↗</a>
+        <a href="https://github.com/0xlorenz/valk-cli" target="_blank" rel="noopener">GitHub Repo ↗</a>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="prose">
+        <div class="doc-head">
+          <div class="doc-kicker">STEP-BY-STEP GUIDE</div>
+          <h1>Building a Production CLI in Valk</h1>
+          <p>
+            Follow Steps 0 through 5 in order to build <strong>forge</strong>, a multi-subcommand developer CLI with
+            typed options, environment variable prefixes, lifecycle hooks, friendly error messages, shell tab completion,
+            and zero-allocation streaming.
+          </p>
+        </div>
+
+        <!-- STEP 0 -->
+        <section id="setup" class="doc-section">
+          <span class="step-label">STEP 0</span>
+          <div class="section-heading">
+            <h2>Project Setup</h2>
+          </div>
+          <p>Create a new folder, install <code>valk-cli</code>, and build your binary:</p>
+
+          <div class="cmd-row">
+            <span class="cmd-text"><span class="prompt">$</span>mkdir forge &amp;&amp; cd forge &amp;&amp; vman install github.com/0xlorenz/valk-cli</span>
+            <button type="button" class="copy-btn" data-copy="mkdir forge && cd forge && vman install github.com/0xlorenz/valk-cli">Copy</button>
+          </div>
+
+          <div class="cmd-row">
+            <span class="cmd-text"><span class="prompt">$</span>valk build . -o ./forge &amp;&amp; ./forge --help</span>
+            <button type="button" class="copy-btn" data-copy="valk build . -o ./forge && ./forge --help">Copy</button>
+          </div>
+        </section>
+
+        <!-- STEP 1 -->
+        <section id="step-1" class="doc-section">
+          <span class="step-label">STEP 1</span>
+          <div class="section-heading">
+            <h2>Options, Flags &amp; Positional Arguments</h2>
+          </div>
+          <p>
+            Start by creating a <code>cli.App</code> and configuring root-level global flags and options.
+            Use shorthand methods (<code>flag</code>, <code>option</code>, <code>argument</code>) for simple definitions,
+            or struct-based registration (<code>add_flag</code>, <code>add_option</code>, <code>add_argument</code>) when
+            setting choices, negatable flags, delimiters, conflicts, or custom validators.
+          </p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>main.valk — root options &amp; env prefix</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">use cli
+
+fn build_app() cli.App {
+    let app = cli.App.new("forge", "Build, test, and deploy services from the command line", "1.4.0")
+    app.env_prefix = "FORGE" // Auto-maps --log-level -> FORGE_LOG_LEVEL
+    app.help_width = 80
+    app.root.description = "Zero-dependency workflow CLI with subcommands, env fallbacks, and tab completion."
+
+    // Global flags &amp; options are automatically inherited by every subcommand
+    app.root.add_flag(cli.Flag {
+        long: "verbose"
+        short: "v"
+        help: "Increase output verbosity (-vv for trace)"
+        global: true
+    })
+    app.root.add_flag(cli.Flag {
+        long: "color"
+        help: "Colorize terminal output"
+        negatable: true // accepts both --color and --no-color
+        global: true
+    })
+    app.root.add_option(cli.Option {
+        long: "log-level"
+        short: "l"
+        help: "Minimum log level"
+        default: "info"
+        placeholder: "level"
+        choices: .{ "debug", "info", "warn", "error" }
+        global: true
+    })
+
+    return app
+}</code></pre>
+          </div>
+
+          <div class="note">
+            <strong>Precedence order:</strong> Command-line arguments always win over environment variables (including <code>--no-color</code> overriding <code>FORGE_COLOR=1</code>), which win over defaults.
+          </div>
+        </section>
+
+        <!-- STEP 2 -->
+        <section id="step-2" class="doc-section">
+          <span class="step-label">STEP 2</span>
+          <div class="section-heading">
+            <h2>Subcommands, Aliases &amp; Lifecycle Hooks</h2>
+          </div>
+          <p>
+            Compose commands arbitrarily deep with <code>cli.Command.new()</code> and <code>parent.command(sub)</code>.
+            Attach aliases (<code>deploy.alias("d")</code>), help groups (<code>group: "Operations"</code>),
+            a <code>default_command</code>, and shared <code>on_before_run</code> / <code>on_after_run</code> hooks.
+          </p>
+
+          <figure class="term-figure">
+            <div class="term-frame">
+              <img src="images/cli-subcommand.svg" alt="Subcommand help output for forge deploy --help showing required and variadic arguments, options, and inherited Global options" loading="lazy" />
+            </div>
+            <figcaption class="term-caption">
+              <span>Output of <code>forge deploy --help</code> with inherited global options aligned automatically.</span>
+              <span>Click to zoom</span>
+            </figcaption>
+          </figure>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Subcommand with typed getters, conflicts &amp; hooks</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">// Runs top-down (root -> leaf) before any command handler
+app.root.on_before_run(fn(ctx: cli.Context) !cli.Error {
+    let verbosity = ctx.count("verbose") // -vv -> 2
+    let level = ctx.value("log-level")
+    init_logger(level, verbosity, ctx.flag("color"))
+})
+
+let deploy = cli.Command.new("deploy", "Deploy a service to an environment")
+deploy.alias("d")
+deploy.group = "Operations"
+deploy.description = "Rolls out the named service with health checks and automatic rollback on timeout."
+deploy.add_argument(cli.Argument { name: "service", help: "Service name to deploy", required: true })
+deploy.add_argument(cli.Argument { name: "nodes", help: "Optional target nodes", variadic: true })
+deploy.add_option(cli.Option {
+    long: "env"
+    short: "e"
+    help: "Target environment"
+    default: "staging"
+    placeholder: "env"
+    choices: .{ "dev", "staging", "prod" }
+})
+deploy.add_option(cli.Option { long: "replicas", short: "r", help: "Number of service instances", default: "2", placeholder: "count" })
+deploy.add_option(cli.Option { long: "timeout", short: "t", help: "Rollout timeout (e.g. 30s, 2m)", default: "60s", placeholder: "dur" })
+deploy.add_option(cli.Option { long: "tag", help: "Extra labels (comma-delimited or repeated)", placeholder: "k=v", delimiter: ",", repeated: true })
+deploy.add_flag(cli.Flag { long: "dry-run", help: "Preview changes without applying" })
+deploy.add_flag(cli.Flag { long: "force", help: "Skip rollout safety checks", conflicts: .{ "dry-run" } })
+
+deploy.on_run(fn(ctx: cli.Context) i32 !cli.Error {
+    let service = ctx.arg("service")
+    let nodes = ctx.args("nodes")
+    let replicas = ctx.uint("replicas", 2) !>
+    let timeout_ms = ctx.duration_ms("timeout", 60000) !>
+    let tags = ctx.map("tag") !>
+
+    if ctx.flag("dry-run") {
+        println("DRY RUN: deploy %{service} x%{replicas} (timeout %{timeout_ms}ms)")
+        return 0
+    }
+    println("Deploying %{service} to %{ctx.value(\"env\")} (%{nodes.length} nodes, %{tags.length} tags)...")
+    return 0
+})
+
+app.root.default_command = "status"
+app.root.command(deploy)
+app.add_help_command()</code></pre>
+          </div>
+        </section>
+
+        <!-- STEP 3 -->
+        <section id="step-3" class="doc-section">
+          <span class="step-label">STEP 3</span>
+          <div class="section-heading">
+            <h2>Auto-Generated Help &amp; Friendly Errors</h2>
+          </div>
+          <p>
+            Every command automatically supports <code>-h</code>/<code>--help</code> (and <code>-V</code>/<code>--version</code> on root),
+            respects <code>NO_COLOR</code> and TTY detection, aligns UTF-8 option labels, and wraps long descriptions at <code>app.help_width</code>.
+            When users mistype a flag or pass an invalid choice, <code>valk-cli</code> prints bounded Levenshtein typo suggestions and exact usage context.
+          </p>
+
+          <figure class="term-figure">
+            <div class="term-frame">
+              <img src="images/cli-help.svg" alt="Root help output for forge --help with Commands, Operations group, Options, Examples, and Version" loading="lazy" />
+            </div>
+            <figcaption class="term-caption">
+              <span>Auto-generated root help (<code>forge --help</code>).</span>
+              <span>Click to zoom</span>
+            </figcaption>
+          </figure>
+
+          <figure class="term-figure">
+            <div class="term-frame">
+              <img src="images/cli-error.svg" alt="Friendly errors from valk-cli: typo suggestion for --replcias, invalid choice for --env local, and conflict between --dry-run and --force" loading="lazy" />
+            </div>
+            <figcaption class="term-caption">
+              <span>Real error outputs from <code>app.run()</code>: typo suggestions, choice validation, and conflicting flags.</span>
+              <span>Click to zoom</span>
+            </figcaption>
+          </figure>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Throwing contextual errors from handlers</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">deploy.on_run(fn(ctx: cli.Context) i32 !cli.Error {
+    let replicas = ctx.uint("replicas", 2) !>
+    if replicas == 0 {
+        throw .invalid_value("--replicas must be greater than zero", ctx.command.path())
+    }
+    return 0
+})
+
+// Generate full Markdown docs or Unix man pages from the same command tree
+let md = app.markdown()
+let man = app.man_page()</code></pre>
+          </div>
+        </section>
+
+        <!-- STEP 4 -->
+        <section id="step-4" class="doc-section">
+          <span class="step-label">STEP 4</span>
+          <div class="section-heading">
+            <h2>Shell Tab Completion</h2>
+          </div>
+          <p>
+            Call <code>app.add_completion_command()</code> to add a built-in <code>completion</code> subcommand for
+            <strong>bash</strong>, <strong>zsh</strong>, <strong>fish</strong>, and <strong>PowerShell</strong>.
+            Subcommands, descriptions, flags, global options, and <code>choices</code> are completed automatically.
+            Attach custom completers with <code>complete_option()</code> or <code>complete_argument()</code> for dynamic values.
+          </p>
+
+          <figure class="term-figure">
+            <div class="term-frame">
+              <img src="images/cli-completion.svg" alt="Dynamic completion output for forge __complete_desc and generated fish completion script" loading="lazy" />
+            </div>
+            <figcaption class="term-caption">
+              <span>Real completion candidates with descriptions and generated Fish shell script.</span>
+              <span>Click to zoom</span>
+            </figcaption>
+          </figure>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Adding dynamic completion</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">deploy.complete_argument("service", fn(words: Array[String]) Array[String] {
+    return .{ "api", "auth", "billing", "worker" }
+})
+
+app.add_completion_command()
+
+// Users install once in their shell:
+//   forge completion bash > /etc/bash_completion.d/forge
+//   forge completion zsh  > ~/.zfunc/_forge
+//   forge completion fish > ~/.config/fish/completions/forge.fish
+//   forge completion powershell | Out-String | Invoke-Expression</code></pre>
+          </div>
+        </section>
+
+        <!-- STEP 5 -->
+        <section id="step-5" class="doc-section">
+          <span class="step-label">STEP 5</span>
+          <div class="section-heading">
+            <h2>High-Performance Tokenizer &amp; Streaming</h2>
+          </div>
+          <p>
+            For hot-loop dispatchers, minimal binaries, or custom parsers, use the zero-allocation <code>cli.Scanner</code>
+            to stream POSIX and UTF-8 tokens directly over <code>Array[String]</code>, and use the <code>*_into</code>
+            streaming writers to avoid intermediate <code>String</code> allocations when rendering help or documentation.
+          </p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Zero-allocation cli.Scanner &amp; streaming writers</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">use cli
+
+fn parse_fast(args: Array[String]) !cli.Error {
+    let scan = cli.Scanner.new(args)
+    let verbose = false
+    let output = "out.txt"
+
+    while true {
+        let tok = scan.next() ?! break
+        match tok {
+            .long("verbose") | .short("v") => {
+                scan.reject_inline_value() !>
+                verbose = true
+            }
+            .long("output") | .short("o") => {
+                output = scan.value() !>
+            }
+            .positional(file) => process_file(file, output, verbose)
+            .double_dash => {}
+            _ => throw .unknown_flag("Unknown option", "")
+        }
+    }
+}
+
+// Stream help, Markdown, man pages, or completion scripts directly to any io.Writer
+let buf = ByteBuffer.new(1024)
+app.help_into(buf)
+app.markdown_into(buf)
+app.completion_script_into(cli.Shell.zsh, buf)</code></pre>
+          </div>
+
+          <div class="page-pager">
+            <a href="index.html" class="pager-link">
+              <span class="pager-dir">&larr; Previous</span>
+              <span class="pager-title">Overview &amp; Install</span>
+            </a>
+            <a href="gallery.html" class="pager-link next">
+              <span class="pager-dir">Next &rarr;</span>
+              <span class="pager-title">Recipes &amp; Reference</span>
+            </a>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

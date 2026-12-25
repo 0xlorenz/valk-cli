@@ -1,0 +1,205 @@
+use valk.fs
+use cli
+
+fn build_forge_app() cli.App {
+    let app = cli.App.new("forge", "Build, test, and deploy services from the command line", "1.4.0")
+    app.env_prefix = "FORGE"
+    app.help_width = 80
+    app.colors = true
+    app.root.description = "Zero-dependency workflow CLI with subcommands, env fallbacks, and tab completion."
+    app.root.default_command = "status"
+    app.root.examples = "forge build --release\nforge deploy api --env prod --timeout 2m\nforge completion fish > ~/.config/fish/completions/forge.fish"
+
+    app.root.add_flag(cli.Flag {
+        long: "verbose"
+        short: "v"
+        help: "Increase output verbosity (-vv for trace)"
+        global: true
+    })
+    app.root.add_flag(cli.Flag {
+        long: "color"
+        help: "Colorize terminal output"
+        negatable: true
+        global: true
+    })
+    app.root.add_option(cli.Option {
+        long: "log-level"
+        short: "l"
+        help: "Minimum log level"
+        default: "info"
+        placeholder: "level"
+        choices: .{ "debug", "info", "warn", "error" }
+        global: true
+    })
+
+    let status = cli.Command.new("status", "Show cluster and service health")
+    status.on_run(fn(ctx: cli.Context) i32 !cli.Error {
+        return 0
+    })
+
+    let build = cli.Command.new("build", "Compile services and package release artifacts")
+    build.alias("b")
+    build.flag("release", "r", "Enable optimizations and strip debug symbols")
+    build.option("target", "t", "Target triple", "linux-x64", "triple")
+    build.on_run(fn(ctx: cli.Context) i32 !cli.Error {
+        return 0
+    })
+
+    let deploy = cli.Command.new("deploy", "Deploy a service to an environment")
+    deploy.alias("d")
+    deploy.group = "Operations"
+    deploy.description = "Rolls out the named service with health checks and automatic rollback on timeout."
+    deploy.add_argument(cli.Argument {
+        name: "service"
+        help: "Service name to deploy"
+        required: true
+        complete: fn(words: Array[String]) Array[String] {
+            return .{ "api", "auth", "billing", "worker" }
+        }
+    })
+    deploy.add_argument(cli.Argument {
+        name: "nodes"
+        help: "Optional target nodes"
+        variadic: true
+    })
+    deploy.add_option(cli.Option {
+        long: "env"
+        short: "e"
+        help: "Target environment"
+        default: "staging"
+        placeholder: "env"
+        choices: .{ "dev", "staging", "prod" }
+    })
+    deploy.add_option(cli.Option {
+        long: "replicas"
+        short: "r"
+        help: "Number of service instances"
+        default: "2"
+        placeholder: "count"
+    })
+    deploy.add_option(cli.Option {
+        long: "timeout"
+        short: "t"
+        help: "Rollout timeout (e.g. 30s, 2m)"
+        default: "60s"
+        placeholder: "dur"
+    })
+    deploy.add_option(cli.Option {
+        long: "tag"
+        help: "Extra labels (comma-delimited or repeated)"
+        placeholder: "k=v"
+        delimiter: ","
+        repeated: true
+    })
+    deploy.add_flag(cli.Flag {
+        long: "dry-run"
+        help: "Preview changes without applying"
+    })
+    deploy.add_flag(cli.Flag {
+        long: "force"
+        help: "Skip rollout safety checks"
+        conflicts: .{ "dry-run" }
+    })
+    deploy.examples = "forge deploy api --env prod --replicas 4\nforge deploy billing --dry-run --tag team=core,tier=1"
+    deploy.on_run(fn(ctx: cli.Context) i32 !cli.Error {
+        return 0
+    })
+
+    let rollback = cli.Command.new("rollback", "Roll back a service to a previous release")
+    rollback.alias("rb")
+    rollback.group = "Operations"
+    rollback.argument("service", "Service name to roll back", true)
+    rollback.on_run(fn(ctx: cli.Context) i32 !cli.Error {
+        return 0
+    })
+
+    app.root.command(status)
+    app.root.command(build)
+    app.root.command(deploy)
+    app.root.command(rollback)
+    app.add_help_command()
+    app.add_completion_command()
+
+    return app
+}
+
+fn prompt_line(cmd: String) String {
+    return "\x1b[1;32m$\x1b[0m \x1b[1;97m" + cmd + "\x1b[0m\n"
+}
+
+fn capture_run(app: cli.App, args: Array[String]) (String, String, i32) {
+    let out = ByteBuffer.new(1024)
+    let err = ByteBuffer.new(1024)
+    app.out = out
+    app.errors = err
+    let code = app.run(args)
+    return (out.into_string(), err.into_string(), code)
+}
+
+fn save_svg(dir: String, name: String, title: String, content: String, min_cols: uint (78)) {
+    let svg = render_terminal_svg(title, content, min_cols)
+    let path = fs.add(dir, name)
+    fs.write(path, svg) ! panic("Failed to write " + path)
+    println("  wrote " + path)
+}
+
+fn gen_cli_help(dir: String) {
+    let app = build_forge_app()
+    let stdout, _, _ = capture_run(app, .{ "forge", "--help" })
+    let content = prompt_line("forge --help") + stdout
+    save_svg(dir, "cli-help.svg", "forge --help", content, 82)
+}
+
+fn gen_cli_subcommand(dir: String) {
+    let app = build_forge_app()
+    let stdout, _, _ = capture_run(app, .{ "forge", "deploy", "--help" })
+    let content = prompt_line("forge deploy --help") + stdout
+    save_svg(dir, "cli-subcommand.svg", "forge deploy --help", content, 82)
+}
+
+fn gen_cli_error(dir: String) {
+    let app = build_forge_app()
+    let _, err1, _ = capture_run(app, .{ "forge", "deploy", "api", "--replcias", "3" })
+    let _, err2, _ = capture_run(app, .{ "forge", "deploy", "api", "--env", "local" })
+    let _, err3, _ = capture_run(app, .{ "forge", "deploy", "api", "--dry-run", "--force" })
+    let content = prompt_line("forge deploy api --replcias 3") + err1 + "\n" + prompt_line("forge deploy api --env local") + err2 + "\n" + prompt_line("forge deploy api --dry-run --force") + err3
+    save_svg(dir, "cli-error.svg", "valk-cli — typo suggestions, choices & conflicts", content, 82)
+}
+
+fn gen_cli_completion(dir: String) {
+    let app = build_forge_app()
+    let c1, _, _ = capture_run(app, .{ "forge", "__complete_desc", "forge", "de" })
+    let c2, _, _ = capture_run(app, .{ "forge", "__complete_desc", "forge", "deploy", "--env", "" })
+    let script = app.completion_script(cli.Shell.fish)
+    let lines = script.split("\n")
+    let snippet = ByteBuffer.new(512)
+    let i: uint = 0
+    while i < lines.length && i < 12 {
+        let ln = lines.get(i) ! ""
+        snippet.write("\x1b[36m")
+        snippet.write(ln)
+        snippet.write("\x1b[0m\n")
+        i++
+    }
+
+    let content = prompt_line("forge __complete_desc forge de")
+        + c1 + "\n"
+        + prompt_line("forge __complete_desc forge deploy --env \"\"")
+        + c2 + "\n"
+        + prompt_line("forge completion fish | head -n 12")
+        + snippet.into_string()
+    save_svg(dir, "cli-completion.svg", "valk-cli — dynamic tab completion & shell scripts", content, 82)
+}
+
+fn main() {
+    let out_dir = "site/images"
+    fs.create_dir_all(out_dir) ! panic("Failed to create " + out_dir)
+    println("Generating valk-cli documentation SVGs into " + out_dir + "...")
+
+    gen_cli_help(out_dir)
+    gen_cli_subcommand(out_dir)
+    gen_cli_error(out_dir)
+    gen_cli_completion(out_dir)
+
+    println("Done! Generated 4 SVG screenshots.")
+}

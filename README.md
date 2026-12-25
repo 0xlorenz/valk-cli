@@ -1,18 +1,20 @@
 # valk-cli
 
-Command line parsing for [Valk](https://valk-lang.dev): options, subcommands, arguments, tab
-completion, streaming writers, a zero-allocation tokenizer, and the help text that goes with them.
-Purely written in Valk, with no os-package dependencies.
+Build fast, ergonomic command-line tools in pure Valk — options, nested subcommands, auto-generated help, shell tab completion, and a zero-allocation tokenizer with zero external dependencies.
 
-Requires Valk 0.12.0 or newer.
+**[Documentation](https://0xlorenz.github.io/valk-cli/) · [Step-by-Step Guide](https://0xlorenz.github.io/valk-cli/tutorial.html) · [Recipes](https://0xlorenz.github.io/valk-cli/gallery.html) · [API Reference](docs/api.md)**
+
+![valk-cli auto-generated help preview](site/images/cli-help.svg)
 
 ## Install
 
-```
+Requires Valk 0.12.0 or newer.
+
+```sh
 vman install github.com/0xlorenz/valk-cli
 ```
 
-## Example
+## Quick start
 
 ```rust
 use cli
@@ -24,6 +26,7 @@ fn main(args: Array[String]) {
     app.root.argument("name", "Who to greet", true)
     app.root.on_run(fn(ctx: cli.Context) i32 !cli.Error {
         let times = ctx.int("times", 1) !>
+        if times < 1 : throw .invalid_value("--times must be above zero", ctx.command.path())
         let i: int = 0
         while i++ < times {
             let line = "Hello " + ctx.arg("name") + "!"
@@ -35,318 +38,63 @@ fn main(args: Array[String]) {
 }
 ```
 
-```
+```sh
 $ greet Ada -n 2 --loud
 HELLO ADA!
 HELLO ADA!
 ```
 
-`run` reads the command line, runs the command it names, and returns what the program should
-exit with: what your handler returned, 0 after `--help` or `--version`, and 2 when the command
-line could not be read.
+Want to build a full multi-subcommand CLI? Follow the **[Step-by-Step Guide](https://0xlorenz.github.io/valk-cli/tutorial.html)**.
 
-## What it reads
+## Highlights
 
-The forms every unix tool takes:
+- **POSIX & GNU parsing** — Long/short options (`--out file`, `--out=file`, `-ofile`), combined & counted flags (`-vvv`), negatable flags (`--no-color`), `--` passthrough, and `@file` response-file expansion.
+- **Rich options & constraints** — Choices, defaults, delimited lists, custom validators, `conflicts`, `requires`, `implies`, option groups (`mutually_exclusive`, `require_one_of`, `require_together`), and `app.env_prefix` auto-mapping.
+- **Typed getters** — Built-in `int`, `uint`, `float`, `bool`, `duration_ms`/`duration_ns` (`1h30m`), `size` (`2GiB`), `map` (`key=value`), and list getters on `cli.Context`.
+- **Subcommands & hooks** — Arbitrarily nested commands, aliases, default & hidden subcommands, deprecation warnings, global flags/options, and `on_before_run` / `on_after_run` lifecycle hooks.
+- **Auto-generated help, docs & typo errors** — TTY- and `NO_COLOR`-aware colored `--help`, word wrapping, Levenshtein typo suggestions, plus one-call `app.markdown()` and `app.man_page()` export.
+- **Shell tab completion** — Built-in `completion` scripts for **bash**, **zsh**, **fish**, and **PowerShell** with descriptions, dynamic completers, and deterministic testing via `app.complete()`.
 
-```
---output file      --output=file      -o file      -ofile      -o=file
---verbose          -v                 -vq          -vvv        (switches, repeatable for counts)
---no-color                                                     (negatable switches)
---                 everything after this is a value, `-x` and all
--                  a value on its own, as tools read it for standard input
-```
-
-Values that are not written behind a name are handed to the arguments in order, wherever they
-appear on the line: `tool one.txt --verbose two.txt` gives `one.txt` and `two.txt` to the
-arguments and turns the switch on. A negative number such as `-5` is a value too, unless the
-command uses digits as letters. A value that starts with a `-` goes after `--`: words there fill
-the required arguments the others left empty, and the rest is handed on in `ctx.rest`.
-
-## Options, switches and arguments
-
-### Positional registration
+## Testing without subprocesses
 
 ```rust
-app.root.flag("verbose", "v", "Say more")                        // --verbose / -v
-app.root.option("output", "o", "Where to write", "out.txt")      // --output <value>, with a default
-app.root.argument("source", "What to read", true)                // <source>, required
-app.root.argument("extra", "More files", false, true)            // [extra...], takes the rest
+let ctx = app.parse(.{ "greet", "Ada", "-n", "2", "--loud" }) ! panic(E.message)
+assert(ctx.arg("name") == "Ada")
+assert(ctx.int("times", 1) == 2)
+assert(ctx.flag("loud"))
 ```
 
-### Struct-based registration (recommended for advanced options)
+<details>
+<summary><strong>High-performance &amp; zero-allocation APIs</strong></summary>
 
-For options with many fields — choices, defaults, environment variables, validators, constraints,
-negatable flags, hidden flags, or completion modes — use `add_flag`, `add_option`, and `add_argument`:
+Alongside the ergonomic `App` / `Command` / `Context` API, `valk-cli` provides zero-allocation and streaming primitives:
 
-```rust
-app.root.add_flag(cli.Flag {
-    long: "color"
-    help: "Colorize output"
-    env: "TOOL_COLOR"
-    negatable: true               // accepts --color and --no-color
-    implies: .{ "ansi" }          // automatically turns on --ansi unless --no-ansi is given
-    group: "Display"              // custom help section heading
-    global: true
-})
+| Task | Ergonomic API | Zero-Alloc / Streaming API |
+| :--- | :--- | :--- |
+| Tokenizing argv | `app.parse(args)` / `app.run(args)` | `cli.Scanner.new(args)` + `scan.next()` / `scan.reset(...)` |
+| Help &amp; usage text | `app.help()`, `cmd.usage()`, `cmd.path()` | `app.help_into(out)`, `cmd.usage_into(out)`, `cmd.path_into(out)` |
+| Docs generation | `app.markdown()`, `app.man_page()` | `app.markdown_into(out)`, `app.man_page_into(out)` |
+| Completion scripts | `app.completion_script(shell)` | `app.completion_script_into(shell, out)` |
+| Value parsing | `ctx.duration_ms(...)`, `ctx.size(...)` | `cli.parse_bool`, `cli.parse_duration_ms`, `cli.parse_duration_ns`, `cli.parse_size` |
 
-app.root.add_option(cli.Option {
-    long: "mode"
-    short: "m"
-    help: "How to run"
-    default: "fast"
-    placeholder: "mode"
-    env: "TOOL_MODE"
-    choices: .{ "fast", "slow" }
-    conflicts: .{ "quiet" }       // mutually exclusive with --quiet
-    requires: .{ "config" }       // requires --config to be set
-    validate: fn(val: String) !cli.Error {
-        if val.length == 0 : throw .invalid_value("--mode cannot be empty", "")
-    }
-})
+</details>
 
-app.root.add_option(cli.Option {
-    long: "tags"
-    delimiter: ","                // splits `--tags a,b,c` (and env vars) into multiple values
-    repeated: true
-})
-
-// Option groups
-app.root.mutually_exclusive(.{ "json", "yaml", "toml" }, false, "format")
-app.root.require_one_of(.{ "file", "url" }, "source")
-app.root.require_together(.{ "tls-cert", "tls-key" }, "tls")
-
-app.root.add_argument(cli.Argument {
-    name: "env"
-    help: "Target environment"
-    default: "staging"
-    env: "TOOL_ENV"
-    choices: .{ "dev", "staging", "prod" }
-})
-```
-
-What is typed on the command line wins over the environment (including `--no-*` overriding a
-truthy env var), which wins over the default. Set `app.env_prefix = "TOOL"` to auto-derive
-environment variables (e.g. `TOOL_LOG_LEVEL` for `--log-level`) whenever no explicit `env` is set.
-Flag environment variables accept `1`, `true`, `yes`, and `on` case-insensitively.
-
-Set `app.expand_argfiles = true` to expand `@file` response files before `--` (with nested
-relative includes, `#` comments, and shell quoting), or call `cli.expand_argfiles` / `cli.split_args`
-directly.
-
-`Command.validate()` (also run automatically during `parse()`) validates command trees for
-duplicate names/shorts/aliases, invalid short letters, non-last variadic arguments, required
-arguments after optional ones, defaults outside `choices`, global clashes, unknown default
-subcommands, and invalid constraint/group/implies targets.
-
-## Reading what was given
-
-```rust
-ctx.command                    // the matched Command
-ctx.program                    // argv[0] as typed
-ctx.flag("verbose")            // whether a switch was given (or enabled by env)
-ctx.count("verbose")           // how many times a switch was given (e.g. `-vvv` -> 3)
-ctx.has("output")              // whether an option was given via CLI or env
-ctx.value("output")            // the value, else the environment, else the default
-ctx.values("include")          // every value of a repeatable or delimited option
-ctx.int("times", 1) !>         // signed whole number (`invalid_value` on non-number or explicit `""`)
-ctx.uint("port", 8080) !>      // unsigned whole number
-ctx.float("ratio", 1.0) !>     // floating-point number
-ctx.bool("tls", false) !>      // boolean (`true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`)
-ctx.duration_ms("timeout") !>  // duration in milliseconds (`500ms`, `30s`, `1h30m`, `2d`)
-ctx.duration_ns("timeout") !>  // duration in nanoseconds (`100ns`, `50us`, `500ms`, `30s`)
-ctx.size("max-mem") !>         // byte size (`512`, `10KB`, `10KiB`, `1.5GB`, `2GiB`)
-ctx.map("define") !>           // `key=value` entries parsed into `Map[String]`
-ctx.ints("id") !>              // repeatable/delimited option values as Array[int]
-ctx.uints("port") !>           // repeatable/delimited option values as Array[uint]
-ctx.floats("weight") !>        // repeatable/delimited option values as Array[float]
-ctx.has_arg("source")          // whether an argument was given via CLI or env
-ctx.arg("source")              // an argument by name (else env, else default, else fallback)
-ctx.arg_int("count", 0) !>     // typed argument getters (also arg_uint, arg_float, arg_bool,
-ctx.arg_duration_ms("wait") !> //   arg_duration_ms, arg_duration_ns, arg_size)
-ctx.args("extra")              // every value of a variadic argument
-ctx.rest                       // whatever followed `--`
-ctx.warnings                   // deprecation warnings collected during parse
-```
-
-Standalone zero-allocation parsers are also available: `cli.parse_bool`, `cli.parse_duration_ms`,
-`cli.parse_duration_ns`, and `cli.parse_size`.
-
-## Subcommands, aliases, hidden items, and hooks
-
-A command holds commands of its own, as deep as you like:
-
-```rust
-let remote = cli.Command.new("remote", "Work with remotes")
-let remove = cli.Command.new("remove", "Remove a remote")
-remove.alias("rm").with_aliases(.{ "del" })
-remove.argument("name", "Its name", true)
-remove.on_run(fn(ctx: cli.Context) i32 !cli.Error {
-    println("removed " + ctx.arg("name"))
-    return 0
-})
-remote.command(remove)
-app.root.command(remote)
-```
-
-- **Aliases**: `cmd.alias("rm")` / `cmd.with_aliases(.{ "rm", "del" })` work in `find`, parsing,
-  help text (`remove, rm, del`), and typo suggestions.
-- **Default subcommand**: set `cmd.default_command = "run"` so bare invocations or flags/arguments
-  not belonging to the parent automatically route to that subcommand.
-- **Deprecated items**: set `deprecated: "use --new instead"` on `Command`, `Flag`, or `Option` to
-  annotate help text and emit warnings via `ctx.warnings` / `app.errors`.
-- **Hidden items**: set `hidden: true` on `Command`, `Flag`, or `Option` to hide internal or
-  deprecated items from help text, completions, and typo suggestions while still accepting them.
-- **Help grouping**: set `group: "Output options"` on `Command`, `Flag`, or `Option` to organize
-  help text into aligned custom sections.
-- **Global options**: mark `global: true` on a `Flag` or `Option` so every subcommand below
-  accepts it (`vcs -v remote rm origin` and `vcs remote rm -v origin`).
-- **Lifecycle hooks**: `cmd.on_before_run(fn(ctx) !Error)` runs top-down from root to leaf before
-  the command handler (ideal for loading `--config` or setting up logging once);
-  `cmd.on_after_run(fn(ctx) !Error)` runs bottom-up from leaf to root for cleanup.
-- **Built-in `help` command**: `app.add_help_command()` adds `mytool help [command...]` with tab
-  completion.
-
-## Help, docs, and errors
-
-`--help` and `-h` print the help of the command they follow; `--version` and `-V` print the version
-on the root command when `app.version` is non-empty. A command that declares `-h`, `--help`, `-V`,
-or `--version` itself keeps them for its own use.
-
-Commands support rich help sections:
-
-```rust
-cmd.summary = "One-line summary"
-cmd.description = "Longer multi-line explanation shown under Usage."
-cmd.examples = "mytool build --release\nmytool help build"
-cmd.footer = "See https://example.com for docs."
-```
-
-- `app.help()` and `cli.help_text(cmd, version)` render help as a `String`.
-- `app.markdown()` / `app.markdown_into(out)` generate Markdown documentation for the full command tree.
-- `app.man_page()` / `app.man_page_into(out)` generate a Unix man page (troff/roff format).
-- `app.colors = false` (or `true`) overrides colours per `App` without mutating global
-  `cli.colors` (great for parallel tests). By default stdout and stderr each follow their own TTY
-  and `NO_COLOR`.
-- `app.help_width = 80` wraps long descriptions cleanly at word boundaries.
-- `app.out` and `app.errors` accept any `io.Writer` (such as a `ByteBuffer`).
-
-Your handler throws `cli.Error` for anything the person typed wrong, which is printed with usage
-context:
-
-```rust
-if times < 1 : throw .invalid_value("--times takes a number above zero", ctx.command.path())
-```
-
-## Tab completion
-
-`app.add_completion_command()` adds a `completion` command that prints completion scripts for
-bash, zsh, fish, and PowerShell:
+## Run the included example
 
 ```sh
-mytool completion bash > /etc/bash_completion.d/mytool
-mytool completion zsh  > ~/.zfunc/_mytool          # a directory on your fpath
-mytool completion fish > ~/.config/fish/completions/mytool.fish
-mytool completion powershell | Out-String | Invoke-Expression
+make example
 ```
-
-You can also generate scripts programmatically via `app.completion_script(cli.Shell.bash)` (with
-`cli.Shell.bash`, `cli.Shell.zsh`, `cli.Shell.fish`, `cli.Shell.powershell`) or
-`app.completion_script_for("powershell")`.
-
-Out of the box completion handles subcommands (with summaries as descriptions in zsh, fish, and
-PowerShell), long/short/negatable option names, global options before or after subcommands,
-`choices` on both options and arguments, `--name=value`, UTF-8 short options, and file/directory
-fallback modes (`cli.CompleteMode.default`, `.files`, `.directories`, `.no_files`). For dynamic
-values, attach a completer function:
-
-```rust
-deploy.complete_option("environment", fn(words: Array[String]) Array[String] {
-    return read_environments(words)
-})
-deploy.complete_argument("service", fn(words: Array[String]) Array[String] {
-    return services_in_the_config()
-})
-```
-
-Test completion directly without a shell using `app.complete(words)` or `app.complete_result(words)`.
-
-## High-performance & low-allocation APIs
-
-Alongside the ergonomic `App` / `Command` / `Context` API, `valk-cli` provides safe, zero-allocation
-and streaming primitives:
-
-### Streaming `*_into` writers
-
-Write help text, usage lines, command paths, and completion scripts directly to any `io.Writer`
-without intermediate `String` allocations:
-
-```rust
-cmd.path_into(out)
-cmd.usage_into(out)
-cli.help_text_into(cmd, out, app.version, app.colors, app.help_width)
-app.help_into(out)
-app.markdown_into(out)
-app.man_page_into(out)
-app.completion_script_into(cli.Shell.bash, out)
-app.completion_script_for_into("powershell", out) !>
-```
-
-### Zero-allocation `cli.Scanner`
-
-For minimal tools, hot-loop dispatchers, or custom parsers, `cli.Scanner` streams POSIX/UTF-8
-tokens (`.long`, `.short`, `.positional`, `.double_dash`) directly over `Array[String]` with zero
-heap allocations and full bounds checking:
-
-```rust
-let scan = cli.Scanner.new(args)
-let verbose = false
-let output = "out.txt"
-
-while true {
-    let tok = scan.next() ?! break
-    match tok {
-        .long("verbose") | .short("v") => {
-            scan.reject_inline_value() !>
-            verbose = true
-        }
-        .long("output") | .short("o") => {
-            output = scan.value() !>
-        }
-        .positional(file) => handle_file(file)
-        .double_dash => {}
-        _ => throw .unknown_flag("Unknown option", "")
-    }
-}
-```
-
-Reuse a scanner across multiple argument lists with `scan.reset(other_args)`.
-
-## Reading without running
-
-`app.parse(args)` returns the `Context` without running anything:
-
-```rust
-let ctx = app.parse(.{ "tool", "--output", "a.txt", "in.txt" }) ! panic("%{E.message}")
-assert(ctx.value("output") == "a.txt")
-```
-
-## Errors
-
-| code | when |
-| --- | --- |
-| `unknown_flag` | an option the command does not have |
-| `unknown_command` | a subcommand that does not exist |
-| `missing_value` | an option that takes a value was given none |
-| `missing_argument` | a required argument, option, or `requires` dependency was left out |
-| `invalid_value` | not a number where one is expected, not one of the choices, or failed `validate` |
-| `usage` | duplicate option, conflicting options, invalid definition, or other usage error |
 
 ## Development
 
-`make test` runs the suite, `make example` builds the example and prints its help, `make lint`
-checks the sources and `make docs` regenerates the API documentation. Override the compiler with
-`make vc=/path/to/valk test`.
+```sh
+make test         # Run the test suite
+make lint         # Lint with --deny-warnings
+make example      # Build and run the greet example
+make docs         # Regenerate docs/api.md and docs/api-full.md
+make site-images  # Regenerate documentation terminal SVGs
+make site-serve   # Preview docs locally at http://localhost:8000
+```
 
 ## License
 

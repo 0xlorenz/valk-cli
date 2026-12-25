@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Recipes &amp; Reference — valk-cli</title>
+  <meta name="description" content="Copyable Valk recipes for valk-cli: option groups, typed getters, env prefixes, argfiles, subcommands, docs generation, tab completion, and zero-alloc scanning." />
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button class="menu-toggle" aria-label="Toggle sidebar">☰</button>
+        <a href="index.html" class="brand">
+          <span class="brand-mark">$_</span>
+          <span>valk-cli</span>
+          <span class="brand-ver">v0.4</span>
+        </a>
+      </div>
+      <nav class="topbar-nav">
+        <a href="index.html">Overview</a>
+        <a href="tutorial.html">Guide</a>
+        <a href="gallery.html" class="active">Recipes</a>
+        <a href="https://github.com/0xlorenz/valk-cli" class="hide-xs" target="_blank" rel="noopener">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar" aria-label="Documentation navigation">
+      <div class="nav-group">
+        <div class="nav-group-title">Start Here</div>
+        <a href="index.html">Overview &amp; Install</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Step-by-Step Guide</div>
+        <a href="tutorial.html#setup"><span class="step-n">0</span> Project Setup</a>
+        <a href="tutorial.html#step-1"><span class="step-n">1</span> Options, Flags &amp; Args</a>
+        <a href="tutorial.html#step-2"><span class="step-n">2</span> Subcommands &amp; Hooks</a>
+        <a href="tutorial.html#step-3"><span class="step-n">3</span> Help &amp; Friendly Errors</a>
+        <a href="tutorial.html#step-4"><span class="step-n">4</span> Shell Tab Completion</a>
+        <a href="tutorial.html#step-5"><span class="step-n">5</span> Tokenizer &amp; Streaming</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Recipes &amp; Reference</div>
+        <a href="#options" class="active">Options, Flags &amp; Groups</a>
+        <a href="#getters">Typed Getters &amp; Parsers</a>
+        <a href="#env">Env Fallbacks &amp; Argfiles</a>
+        <a href="#subcommands">Subcommands &amp; Hooks</a>
+        <a href="#docs">Help, Man &amp; Markdown</a>
+        <a href="#completion">Shell Tab Completion</a>
+        <a href="#scanner">Zero-Alloc Scanner</a>
+        <a href="#testing">Errors &amp; Testing</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Reference</div>
+        <a href="https://github.com/0xlorenz/valk-cli/blob/main/docs/api.md" target="_blank" rel="noopener">API Reference ↗</a>
+        <a href="https://github.com/0xlorenz/valk-cli" target="_blank" rel="noopener">GitHub Repo ↗</a>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="prose">
+        <div class="doc-head">
+          <div class="doc-kicker">RECIPES &amp; REFERENCE</div>
+          <h1>Patterns for Real-World CLIs</h1>
+          <p>
+            Focused, copyable Valk snippets covering every feature in <code>valk-cli</code>.
+            Use the sidebar to jump directly to a topic, or filter by category below.
+          </p>
+        </div>
+
+        <div class="filter-bar" role="tablist" aria-label="Filter recipes by category">
+          <button type="button" class="filter-btn active" data-filter="all">All (8)</button>
+          <button type="button" class="filter-btn" data-filter="parsing">Parsing &amp; Types</button>
+          <button type="button" class="filter-btn" data-filter="commands">Commands &amp; Docs</button>
+          <button type="button" class="filter-btn" data-filter="shell">Shell &amp; Perf</button>
+          <button type="button" class="filter-btn" data-filter="testing">Testing</button>
+        </div>
+
+        <!-- 1. OPTIONS, FLAGS & GROUPS -->
+        <section id="options" class="doc-section widget-item" data-cat="parsing">
+          <div class="section-heading">
+            <h2>Options, Flags &amp; Constraint Groups</h2>
+            <a class="source-link" href="https://github.com/0xlorenz/valk-cli/blob/main/src/option.valk" target="_blank" rel="noopener">src/option.valk ↗</a>
+          </div>
+          <p>
+            Define negatable flags (<code>--[no-]color</code>), implied flags, delimited lists, custom validators,
+            and group constraints (<code>mutually_exclusive</code>, <code>require_one_of</code>, <code>require_together</code>).
+          </p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Struct-based flags, options &amp; groups</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">app.root.add_flag(cli.Flag {
+    long: "color"
+    help: "Colorize output"
+    env: "TOOL_COLOR"
+    negatable: true               // accepts --color and --no-color
+    implies: .{ "ansi" }          // turns on --ansi unless --no-ansi is given
+    group: "Display"
+    global: true
+})
+
+app.root.add_option(cli.Option {
+    long: "mode"
+    short: "m"
+    help: "Execution mode"
+    default: "fast"
+    placeholder: "mode"
+    choices: .{ "fast", "slow" }
+    conflicts: .{ "quiet" }
+    requires: .{ "config" }
+    validate: fn(val: String) !cli.Error {
+        if val.length == 0 : throw .invalid_value("--mode cannot be empty", "")
+    }
+})
+
+app.root.add_option(cli.Option {
+    long: "tags"
+    delimiter: ","                // splits --tags a,b,c into multiple values
+    repeated: true
+})
+
+// Constraint groups
+app.root.mutually_exclusive(.{ "json", "yaml", "toml" }, false, "format")
+app.root.require_one_of(.{ "file", "url" }, "source")
+app.root.require_together(.{ "tls-cert", "tls-key" }, "tls")</code></pre>
+          </div>
+        </section>
+
+        <!-- 2. TYPED GETTERS & PARSERS -->
+        <section id="getters" class="doc-section widget-item" data-cat="parsing">
+          <div class="section-heading">
+            <h2>Typed Getters &amp; Standalone Parsers</h2>
+            <a class="source-link" href="https://github.com/0xlorenz/valk-cli/blob/main/src/values.valk" target="_blank" rel="noopener">src/values.valk ↗</a>
+          </div>
+          <p>
+            Read strongly-typed integers, floats, booleans, human-readable durations (<code>500ms</code>, <code>1h30m</code>, <code>2d</code>),
+            byte sizes (<code>10KiB</code>, <code>1.5GB</code>), repeated lists, and <code>key=value</code> maps from <code>cli.Context</code>
+            — or call the zero-allocation parsers standalone.
+          </p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Reading values from cli.Context</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">// Flags &amp; counted flags
+let loud    = ctx.flag("loud")
+let level   = ctx.count("verbose")       // -vvv -> 3
+
+// Typed option getters (throw cli.Error.invalid_value on bad input)
+let port    = ctx.uint("port", 8080) !>
+let ratio   = ctx.float("ratio", 1.0) !>
+let tls     = ctx.bool("tls", false) !>  // true/false, yes/no, on/off, 1/0
+let wait_ms = ctx.duration_ms("timeout", 30000) !>
+let wait_ns = ctx.duration_ns("interval", 0) !>
+let max_mem = ctx.size("max-mem", 0) !>  // 512, 10KB, 10KiB, 1.5GB
+let labels  = ctx.map("define") !>       // Map[String] from key=value entries
+let ids     = ctx.ints("id") !>          // Array[int] from repeated/delimited option
+
+// Positional arguments &amp; passthrough `--` rest
+let target  = ctx.arg("target", "default")
+let extra   = ctx.args("files")          // variadic argument values
+let passthru = ctx.rest                  // tokens after `--`
+
+// Standalone zero-allocation parsers
+let ok  = cli.parse_bool("yes") !>
+let ms  = cli.parse_duration_ms("1h30m") !>
+let bytes = cli.parse_size("2GiB") !></code></pre>
+          </div>
+        </section>
+
+        <!-- 3. ENV FALLBACKS & ARGFILES -->
+        <section id="env" class="doc-section widget-item" data-cat="parsing">
+          <div class="section-heading">
+            <h2>Environment Fallbacks &amp; <code>@file</code> Argfiles</h2>
+            <a class="source-link" href="https://github.com/0xlorenz/valk-cli/blob/main/src/argfile.valk" target="_blank" rel="noopener">src/argfile.valk ↗</a>
+          </div>
+          <p>
+            Set <code>app.env_prefix</code> to automatically derive environment variables for every flag, option, and argument
+            (e.g. <code>--log-level</code> &rarr; <code>FORGE_LOG_LEVEL</code>). Enable <code>app.expand_argfiles = true</code>
+            to expand <code>@flags.txt</code> response files with comments, quoting, and nested relative includes.
+          </p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Env prefixes &amp; response files</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">let app = cli.App.new("forge", "Build tool", "1.4.0")
+app.env_prefix = "FORGE"       // Maps --max-mem -> FORGE_MAX_MEM automatically
+app.expand_argfiles = true     // Expands @build.args before `--`
+
+// Explicit `env` overrides the auto-derived name
+app.root.add_argument(cli.Argument {
+    name: "env"
+    help: "Target environment"
+    default: "staging"
+    env: "DEPLOY_ENV"
+    choices: .{ "dev", "staging", "prod" }
+})
+
+// Or use the argfile helpers directly
+let expanded = cli.expand_argfiles(args) !>
+let words = cli.split_args("--env prod \"hello world\"") !></code></pre>
+          </div>
+        </section>
+
+        <!-- 4. SUBCOMMANDS & HOOKS -->
+        <section id="subcommands" class="doc-section widget-item" data-cat="commands">
+          <div class="section-heading">
+            <h2>Subcommands, Aliases, Defaults &amp; Hooks</h2>
+            <a class="source-link" href="https://github.com/0xlorenz/valk-cli/blob/main/src/command.valk" target="_blank" rel="noopener">src/command.valk ↗</a>
+          </div>
+          <p>
+            Nest subcommands to any depth with aliases, default subcommands, deprecation notices, hidden internal commands,
+            top-down <code>on_before_run</code> setup hooks, and bottom-up <code>on_after_run</code> cleanup hooks.
+          </p>
+
+          <figure class="term-figure">
+            <div class="term-frame">
+              <img src="images/cli-subcommand.svg" alt="Subcommand help for forge deploy --help" loading="lazy" />
+            </div>
+          </figure>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Nested commands, aliases, deprecation &amp; lifecycle hooks</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">let remote = cli.Command.new("remote", "Manage remotes")
+let remove = cli.Command.new("remove", "Remove a remote")
+remove.alias("rm").with_aliases(.{ "del" })
+remove.argument("name", "Remote name", true)
+remove.on_run(fn(ctx: cli.Context) i32 !cli.Error {
+    println("Removed " + ctx.arg("name"))
+    return 0
+})
+remote.command(remove)
+app.root.command(remote)
+
+// Default subcommand + deprecated / hidden items
+app.root.default_command = "status"
+let legacy = cli.Command.new("push-old", "Legacy deploy")
+legacy.deprecated = "use 'deploy' instead"
+legacy.hidden = true
+
+// Lifecycle hooks (before_run: root -> leaf; after_run: leaf -> root)
+app.root.on_before_run(fn(ctx: cli.Context) !cli.Error {
+    open_session(ctx.value("config"))
+})
+app.root.on_after_run(fn(ctx: cli.Context) !cli.Error {
+    close_session()
+})</code></pre>
+          </div>
+        </section>
+
+        <!-- 5. HELP, MAN & MARKDOWN -->
+        <section id="docs" class="doc-section widget-item" data-cat="commands">
+          <div class="section-heading">
+            <h2>Help Customization, Man Pages &amp; Markdown Docs</h2>
+            <a class="source-link" href="https://github.com/0xlorenz/valk-cli/blob/main/src/docgen.valk" target="_blank" rel="noopener">src/docgen.valk ↗</a>
+          </div>
+          <p>
+            Enrich help output with <code>description</code>, <code>examples</code>, <code>footer</code>, custom <code>group</code> headings,
+            and word-wrapping via <code>app.help_width</code>. Export Unix man pages (troff/roff) or full-tree Markdown docs in one call.
+          </p>
+
+          <figure class="term-figure">
+            <div class="term-frame">
+              <img src="images/cli-help.svg" alt="Root help output for forge --help" loading="lazy" />
+            </div>
+          </figure>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Help formatting &amp; doc generation</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">app.help_width = 80
+app.colors = true // Per-app override (safe in parallel tests)
+app.root.description = "Longer multi-line explanation shown under Usage."
+app.root.examples = "forge build --release\nforge deploy api --env prod"
+app.root.footer = "Docs: https://example.com/forge"
+app.add_help_command() // Adds `forge help [command...]` with tab completion
+
+// Render help, Markdown, or Unix man page as String or stream into any io.Writer
+let help_str = app.help()
+let md_docs  = app.markdown()
+let man_roff = app.man_page(1) // Section 1 (User Commands)
+
+let out = ByteBuffer.new(2048)
+app.markdown_into(out)
+app.man_page_into(out, 1)</code></pre>
+          </div>
+        </section>
+
+        <!-- 6. SHELL TAB COMPLETION -->
+        <section id="completion" class="doc-section widget-item" data-cat="shell">
+          <div class="section-heading">
+            <h2>Shell Tab Completion (Bash, Zsh, Fish, PowerShell)</h2>
+            <a class="source-link" href="https://github.com/0xlorenz/valk-cli/blob/main/src/complete.valk" target="_blank" rel="noopener">src/complete.valk ↗</a>
+          </div>
+          <p>
+            Complete subcommands with descriptions, long/short/negatable flags, global options, <code>choices</code>,
+            file/directory fallback modes (<code>CompleteMode.files</code>, <code>.directories</code>, <code>.no_files</code>),
+            and dynamic callbacks.
+          </p>
+
+          <figure class="term-figure">
+            <div class="term-frame">
+              <img src="images/cli-completion.svg" alt="Completion candidates and Fish completion script output" loading="lazy" />
+            </div>
+          </figure>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Dynamic completers &amp; script generation</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">deploy.complete_option("env", fn(words: Array[String]) Array[String] {
+    return .{ "dev", "staging", "prod" }
+})
+deploy.complete_argument("service", fn(words: Array[String]) Array[String] {
+    return .{ "api", "auth", "billing", "worker" }
+})
+
+app.add_completion_command()
+
+// Programmatic generation (or streaming via completion_script_into)
+let fish_script = app.completion_script(cli.Shell.fish)
+let pwsh_script = app.completion_script_for("powershell") !>
+
+// Unit-test completion without spawning a shell
+let items = app.complete(.{ "forge", "deploy", "--env", "" })
+let res   = app.complete_result(.{ "forge", "de" })</code></pre>
+          </div>
+        </section>
+
+        <!-- 7. ZERO-ALLOC SCANNER -->
+        <section id="scanner" class="doc-section widget-item" data-cat="shell">
+          <div class="section-heading">
+            <h2>Zero-Allocation <code>cli.Scanner</code> &amp; Streaming Writers</h2>
+            <a class="source-link" href="https://github.com/0xlorenz/valk-cli/blob/main/src/scanner.valk" target="_blank" rel="noopener">src/scanner.valk ↗</a>
+          </div>
+          <p>
+            Need a minimal parser with zero heap allocations? <code>cli.Scanner</code> yields <code>.long</code>, <code>.short</code>,
+            <code>.positional</code>, and <code>.double_dash</code> tokens directly over <code>Array[String]</code>,
+            handles grouped short flags (<code>-vvq</code>), inline values (<code>--out=a.txt</code>), UTF-8 shorts, and can be reused with <code>reset()</code>.
+          </p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Reusable zero-alloc scanner</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">let scan = cli.Scanner.new(args)
+let verbose = false
+let output = "out.txt"
+
+while true {
+    let tok = scan.next() ?! break
+    match tok {
+        .long("verbose") | .short("v") => {
+            scan.reject_inline_value() !>
+            verbose = true
+        }
+        .long("output") | .short("o") => {
+            output = scan.value() !>
+        }
+        .positional(file) => handle_file(file)
+        .double_dash => {
+            let tail = scan.rest()
+            handle_passthrough(tail)
+            break
+        }
+        _ => throw .unknown_flag("Unknown option", "")
+    }
+}
+
+// Reuse across another argument list without allocating a new Scanner
+scan.reset(other_args)</code></pre>
+          </div>
+        </section>
+
+        <!-- 8. ERRORS & TESTING -->
+        <section id="testing" class="doc-section widget-item" data-cat="testing">
+          <div class="section-heading">
+            <h2>Friendly Errors, Validation &amp; Unit Testing</h2>
+            <a class="source-link" href="https://github.com/0xlorenz/valk-cli/blob/main/src/error.valk" target="_blank" rel="noopener">src/error.valk ↗</a>
+          </div>
+          <p>
+            Test your CLI deterministically without spawning subprocesses: use <code>app.parse(args)</code> to inspect <code>Context</code>
+            directly, or capture stdout/stderr into <code>ByteBuffer</code> via <code>app.out</code> and <code>app.errors</code>.
+            Call <code>app.root.validate()</code> in tests to catch duplicate names, bad short letters, or invalid constraints at CI time.
+          </p>
+
+          <figure class="term-figure">
+            <div class="term-frame">
+              <img src="images/cli-error.svg" alt="Typo suggestion, choice error, and conflict error captured from app.errors" loading="lazy" />
+            </div>
+          </figure>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>tests/cli_test.valk</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">use cli
+
+test "parse and run capture without a subprocess" {
+    let app = build_forge_app()
+    app.root.validate() ! panic(E.message)
+
+    // 1. Parse without running handlers
+    let ctx = app.parse(.{ "forge", "deploy", "api", "--env", "prod", "-vv" }) ! panic(E.message)
+    assert(ctx.command.name == "deploy")
+    assert(ctx.arg("service") == "api")
+    assert(ctx.value("env") == "prod")
+    assert(ctx.count("verbose") == 2)
+
+    // 2. Capture colored or plain error output deterministically
+    let err_buf = ByteBuffer.new(256)
+    app.colors = false
+    app.errors = err_buf
+    let code = app.run(.{ "forge", "deploy", "api", "--replcias", "3" })
+    assert(code == 2)
+    assert(err_buf.into_string().contains("Did you mean '--replicas'?"))
+}</code></pre>
+          </div>
+
+          <div class="page-pager">
+            <a href="tutorial.html" class="pager-link">
+              <span class="pager-dir">&larr; Previous</span>
+              <span class="pager-title">Step-by-Step Guide</span>
+            </a>
+            <a href="https://github.com/0xlorenz/valk-cli/blob/main/docs/api.md" class="pager-link next" target="_blank" rel="noopener">
+              <span class="pager-dir">Reference ↗</span>
+              <span class="pager-title">Full API Docs</span>
+            </a>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1720 1018" width="967" height="572" role="img" aria-label="forge deploy --help">
+<style>
+  .t { font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', 'Cascadia Code', 'DejaVu Sans Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 26.5px; white-space: pre; }
+  .tb { font-weight: 700; }
+  .td { fill-opacity: 0.62; }
+  .chrome { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif; font-size: 20px; font-weight: 500; }
+</style>
+<rect x="1" y="1" width="1718" height="1016" rx="18" fill="#181825" stroke="#313244" stroke-width="2"/>
+<clipPath id="tbclip"><rect x="2" y="2" width="1716" height="46" rx="17"/></clipPath>
+<rect x="2" y="2" width="1716" height="46" fill="#11111b" clip-path="url(#tbclip)"/>
+<rect x="2" y="30" width="1716" height="18" fill="#11111b"/>
+<line x1="2" y1="48" x2="1718" y2="48" stroke="#313244" stroke-width="1.5"/>
+<circle cx="30" cy="25" r="8" fill="#f38ba8"/>
+<circle cx="56" cy="25" r="8" fill="#f9e2af"/>
+<circle cx="82" cy="25" r="8" fill="#a6e3a1"/>
+<text x="860" y="32" text-anchor="middle" fill="#9399b2" class="chrome">forge deploy --help</text>
+<text x="28" y="88" fill="#a6e3a1" class="t tb" xml:space="preserve">$</text>
+<text x="60" y="88" fill="#cdd6f4" class="t tb" xml:space="preserve">forge deploy --help</text>
+<text x="28" y="120" fill="#cdd6f4" class="t" xml:space="preserve">Deploy a service to an environment</text>
+<text x="28" y="184" fill="#f9e2af" class="t tb" xml:space="preserve">Usage:</text>
+<text x="28" y="216" fill="#cdd6f4" class="t" xml:space="preserve">  forge deploy [options] &lt;service&gt; [nodes...]</text>
+<text x="28" y="280" fill="#cdd6f4" class="t" xml:space="preserve">Rolls out the named service with health checks and automatic rollback on timeout.</text>
+<text x="28" y="344" fill="#f9e2af" class="t tb" xml:space="preserve">Arguments:</text>
+<text x="60" y="376" fill="#89dceb" class="t" xml:space="preserve">&lt;service&gt; </text>
+<text x="220" y="376" fill="#cdd6f4" class="t" xml:space="preserve">  Service name to deploy </text>
+<text x="620" y="376" fill="#9399b2" class="t" xml:space="preserve">[FORGE_SERVICE]</text>
+<text x="60" y="408" fill="#89dceb" class="t" xml:space="preserve">[nodes...]</text>
+<text x="220" y="408" fill="#cdd6f4" class="t" xml:space="preserve">  Optional target nodes </text>
+<text x="604" y="408" fill="#9399b2" class="t" xml:space="preserve">[FORGE_NODES]</text>
+<text x="28" y="472" fill="#f9e2af" class="t tb" xml:space="preserve">Options:</text>
+<text x="60" y="504" fill="#89dceb" class="t" xml:space="preserve">    --dry-run          </text>
+<text x="428" y="504" fill="#cdd6f4" class="t" xml:space="preserve">  Preview changes without applying </text>
+<text x="988" y="504" fill="#9399b2" class="t" xml:space="preserve">[FORGE_DRY_RUN]</text>
+<text x="60" y="536" fill="#89dceb" class="t" xml:space="preserve">    --force            </text>
+<text x="428" y="536" fill="#cdd6f4" class="t" xml:space="preserve">  Skip rollout safety checks </text>
+<text x="892" y="536" fill="#9399b2" class="t" xml:space="preserve">[FORGE_FORCE]</text>
+<text x="60" y="568" fill="#89dceb" class="t" xml:space="preserve">-e, --env &lt;env&gt;        </text>
+<text x="428" y="568" fill="#cdd6f4" class="t" xml:space="preserve">  Target environment </text>
+<text x="764" y="568" fill="#9399b2" class="t" xml:space="preserve">[dev|staging|prod] [default: staging] [FORGE_ENV]</text>
+<text x="60" y="600" fill="#89dceb" class="t" xml:space="preserve">-r, --replicas &lt;count&gt; </text>
+<text x="428" y="600" fill="#cdd6f4" class="t" xml:space="preserve">  Number of service instances </text>
+<text x="908" y="600" fill="#9399b2" class="t" xml:space="preserve">[default: 2] [FORGE_REPLICAS]</text>
+<text x="60" y="632" fill="#89dceb" class="t" xml:space="preserve">-t, --timeout &lt;dur&gt;    </text>
+<text x="428" y="632" fill="#cdd6f4" class="t" xml:space="preserve">  Rollout timeout (e.g. 30s, 2m) </text>
+<text x="956" y="632" fill="#9399b2" class="t" xml:space="preserve">[default: 60s] [FORGE_TIMEOUT]</text>
+<text x="60" y="664" fill="#89dceb" class="t" xml:space="preserve">    --tag &lt;k=v&gt;        </text>
+<text x="428" y="664" fill="#cdd6f4" class="t" xml:space="preserve">  Extra labels (comma-delimited or repeated) </text>
+<text x="1148" y="664" fill="#9399b2" class="t" xml:space="preserve">[FORGE_TAG]</text>
+<text x="60" y="696" fill="#89dceb" class="t" xml:space="preserve">-h, --help             </text>
+<text x="428" y="696" fill="#cdd6f4" class="t" xml:space="preserve">  Show this help</text>
+<text x="28" y="760" fill="#f9e2af" class="t tb" xml:space="preserve">Global options:</text>
+<text x="60" y="792" fill="#89dceb" class="t" xml:space="preserve">-v, --verbose          </text>
+<text x="428" y="792" fill="#cdd6f4" class="t" xml:space="preserve">  Increase output verbosity (-vv for trace) </text>
+<text x="1132" y="792" fill="#9399b2" class="t" xml:space="preserve">[FORGE_VERBOSE]</text>
+<text x="60" y="824" fill="#89dceb" class="t" xml:space="preserve">    --[no-]color       </text>
+<text x="428" y="824" fill="#cdd6f4" class="t" xml:space="preserve">  Colorize terminal output </text>
+<text x="860" y="824" fill="#9399b2" class="t" xml:space="preserve">[FORGE_COLOR]</text>
+<text x="60" y="856" fill="#89dceb" class="t" xml:space="preserve">-l, --log-level &lt;level&gt;</text>
+<text x="428" y="856" fill="#cdd6f4" class="t" xml:space="preserve">  Minimum log level </text>
+<text x="748" y="856" fill="#9399b2" class="t" xml:space="preserve">[debug|info|warn|error] [default: info] [FORGE_LOG_LEVEL]</text>
+<text x="28" y="920" fill="#f9e2af" class="t tb" xml:space="preserve">Examples:</text>
+<text x="28" y="952" fill="#cdd6f4" class="t" xml:space="preserve">  forge deploy api --env prod --replicas 4</text>
+<text x="28" y="984" fill="#cdd6f4" class="t" xml:space="preserve">  forge deploy billing --dry-run --tag team=core,tier=1</text>
+</svg>

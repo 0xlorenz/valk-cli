@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1720 1082" width="967" height="608" role="img" aria-label="forge --help">
+<style>
+  .t { font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', 'Cascadia Code', 'DejaVu Sans Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 26.5px; white-space: pre; }
+  .tb { font-weight: 700; }
+  .td { fill-opacity: 0.62; }
+  .chrome { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif; font-size: 20px; font-weight: 500; }
+</style>
+<rect x="1" y="1" width="1718" height="1080" rx="18" fill="#181825" stroke="#313244" stroke-width="2"/>
+<clipPath id="tbclip"><rect x="2" y="2" width="1716" height="46" rx="17"/></clipPath>
+<rect x="2" y="2" width="1716" height="46" fill="#11111b" clip-path="url(#tbclip)"/>
+<rect x="2" y="30" width="1716" height="18" fill="#11111b"/>
+<line x1="2" y1="48" x2="1718" y2="48" stroke="#313244" stroke-width="1.5"/>
+<circle cx="30" cy="25" r="8" fill="#f38ba8"/>
+<circle cx="56" cy="25" r="8" fill="#f9e2af"/>
+<circle cx="82" cy="25" r="8" fill="#a6e3a1"/>
+<text x="860" y="32" text-anchor="middle" fill="#9399b2" class="chrome">forge --help</text>
+<text x="28" y="88" fill="#a6e3a1" class="t tb" xml:space="preserve">$</text>
+<text x="60" y="88" fill="#cdd6f4" class="t tb" xml:space="preserve">forge --help</text>
+<text x="28" y="120" fill="#cdd6f4" class="t" xml:space="preserve">Build, test, and deploy services from the command line</text>
+<text x="28" y="184" fill="#f9e2af" class="t tb" xml:space="preserve">Usage:</text>
+<text x="28" y="216" fill="#cdd6f4" class="t" xml:space="preserve">  forge [options] [command]</text>
+<text x="28" y="280" fill="#cdd6f4" class="t" xml:space="preserve">Zero-dependency workflow CLI with subcommands, env fallbacks, and tab completion.</text>
+<text x="28" y="344" fill="#f9e2af" class="t tb" xml:space="preserve">Commands:</text>
+<text x="60" y="376" fill="#89dceb" class="t" xml:space="preserve">status      </text>
+<text x="252" y="376" fill="#cdd6f4" class="t" xml:space="preserve">  Show cluster and service health </text>
+<text x="796" y="376" fill="#9399b2" class="t" xml:space="preserve">[default]</text>
+<text x="60" y="408" fill="#89dceb" class="t" xml:space="preserve">build, b    </text>
+<text x="252" y="408" fill="#cdd6f4" class="t" xml:space="preserve">  Compile services and package release artifacts</text>
+<text x="60" y="440" fill="#89dceb" class="t" xml:space="preserve">help        </text>
+<text x="252" y="440" fill="#cdd6f4" class="t" xml:space="preserve">  Show help for a command</text>
+<text x="60" y="472" fill="#89dceb" class="t" xml:space="preserve">completion  </text>
+<text x="252" y="472" fill="#cdd6f4" class="t" xml:space="preserve">  Print the script that completes this program in your shell</text>
+<text x="28" y="536" fill="#f9e2af" class="t tb" xml:space="preserve">Operations:</text>
+<text x="60" y="568" fill="#89dceb" class="t" xml:space="preserve">deploy, d   </text>
+<text x="252" y="568" fill="#cdd6f4" class="t" xml:space="preserve">  Deploy a service to an environment</text>
+<text x="60" y="600" fill="#89dceb" class="t" xml:space="preserve">rollback, rb</text>
+<text x="252" y="600" fill="#cdd6f4" class="t" xml:space="preserve">  Roll back a service to a previous release</text>
+<text x="28" y="664" fill="#f9e2af" class="t tb" xml:space="preserve">Options:</text>
+<text x="60" y="696" fill="#89dceb" class="t" xml:space="preserve">-v, --verbose          </text>
+<text x="428" y="696" fill="#cdd6f4" class="t" xml:space="preserve">  Increase output verbosity (-vv for trace) </text>
+<text x="1132" y="696" fill="#9399b2" class="t" xml:space="preserve">[FORGE_VERBOSE]</text>
+<text x="60" y="728" fill="#89dceb" class="t" xml:space="preserve">    --[no-]color       </text>
+<text x="428" y="728" fill="#cdd6f4" class="t" xml:space="preserve">  Colorize terminal output </text>
+<text x="860" y="728" fill="#9399b2" class="t" xml:space="preserve">[FORGE_COLOR]</text>
+<text x="60" y="760" fill="#89dceb" class="t" xml:space="preserve">-l, --log-level &lt;level&gt;</text>
+<text x="428" y="760" fill="#cdd6f4" class="t" xml:space="preserve">  Minimum log level </text>
+<text x="748" y="760" fill="#9399b2" class="t" xml:space="preserve">[debug|info|warn|error] [default: info] [FORGE_LOG_LEVEL]</text>
+<text x="60" y="792" fill="#89dceb" class="t" xml:space="preserve">-h, --help             </text>
+<text x="428" y="792" fill="#cdd6f4" class="t" xml:space="preserve">  Show this help</text>
+<text x="60" y="824" fill="#89dceb" class="t" xml:space="preserve">-V, --version          </text>
+<text x="428" y="824" fill="#cdd6f4" class="t" xml:space="preserve">  Show the version</text>
+<text x="28" y="888" fill="#f9e2af" class="t tb" xml:space="preserve">Examples:</text>
+<text x="28" y="920" fill="#cdd6f4" class="t" xml:space="preserve">  forge build --release</text>
+<text x="28" y="952" fill="#cdd6f4" class="t" xml:space="preserve">  forge deploy api --env prod --timeout 2m</text>
+<text x="28" y="984" fill="#cdd6f4" class="t" xml:space="preserve">  forge completion fish &gt; ~/.config/fish/completions/forge.fish</text>
+<text x="28" y="1048" fill="#9399b2" class="t" xml:space="preserve">Version 1.4.0</text>
+</svg>

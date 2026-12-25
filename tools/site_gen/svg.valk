@@ -1,0 +1,304 @@
+class AnsiSpan {
+    col: uint
+    text: String
+    fg: String
+    bold: bool
+    dim: bool
+}
+
+class AnsiRow {
+    spans: Array[AnsiSpan]
+    width: uint
+}
+
+fn write_xml_escaped(out: ByteBuffer, s: String) {
+    let i: uint = 0
+    while i < s.bytes {
+        let b = s[i]
+        if b == '&' : out.write("&amp;")
+        else if b == '<' : out.write("&lt;")
+        else if b == '>' : out.write("&gt;")
+        else if b == '"' : out.write("&quot;")
+        else : out.write_byte(b)
+        i++
+    }
+}
+
+fn write_u(out: ByteBuffer, v: uint) {
+    out.write(v.to(String))
+}
+
+fn sgr_color(code: uint) String {
+    if code == 30 : return "#45475a"
+    if code == 31 : return "#f38ba8"
+    if code == 32 : return "#a6e3a1"
+    if code == 33 : return "#f9e2af"
+    if code == 34 : return "#89b4fa"
+    if code == 35 : return "#cba6f7"
+    if code == 36 : return "#89dceb"
+    if code == 37 : return "#9399b2"
+    if code == 90 : return "#6c7086"
+    if code == 91 : return "#f38ba8"
+    if code == 92 : return "#a6e3a1"
+    if code == 93 : return "#f9e2af"
+    if code == 94 : return "#89b4fa"
+    if code == 95 : return "#f5c2e7"
+    if code == 96 : return "#94e2d5"
+    if code == 97 : return "#cdd6f4"
+    return "#cdd6f4"
+}
+
+fn parse_ansi_lines(raw: String) Array[AnsiRow] {
+    let default_fg = "#cdd6f4"
+    let rows = Array[AnsiRow]{}
+    let raw_lines = raw.split("\n")
+
+    // Trim a single trailing empty line caused by final '\n'
+    let line_count = raw_lines.length
+    while line_count > 0 {
+        let last = raw_lines.get(line_count - 1) ! ""
+        if last.length > 0 : break
+        line_count--
+    }
+
+    let fg = default_fg
+    let bold = false
+    let dim = false
+
+    let li: uint = 0
+    while li < line_count {
+        let line = raw_lines.get(li) ! ""
+        let spans = Array[AnsiSpan]{}
+        let col: uint = 0
+        let i: uint = 0
+        let seg_start_col: uint = 0
+        let seg = ByteBuffer.new(64)
+
+        while i < line.bytes {
+            let b = line[i]
+            if b == 0x1b && i + 1 < line.bytes && line[i + 1] == '[' {
+                // Flush active text span
+                if seg.length > 0 {
+                    spans.append(AnsiSpan {
+                        col: seg_start_col
+                        text: seg.into_string()
+                        fg: fg
+                        bold: bold
+                        dim: dim
+                    })
+                    seg = ByteBuffer.new(64)
+                }
+
+                // Parse SGR sequence up to 'm'
+                i += 2
+                let param_buf = ByteBuffer.new(16)
+                while i < line.bytes && line[i] != 'm' {
+                    param_buf.write_byte(line[i])
+                    i++
+                }
+                let params = param_buf.into_string()
+                if i < line.bytes && line[i] == 'm' : i++
+
+                if params.length == 0 {
+                    fg = default_fg
+                    bold = false
+                    dim = false
+                } else {
+                    each params.split(";") as part {
+                        let code: uint = 0
+                        let pi: uint = 0
+                        while pi < part.bytes {
+                            let ch = part[pi]
+                            if ch >= '0' && ch <= '9' {
+                                code = code * 10 + (ch - '0').to(uint)
+                            }
+                            pi++
+                        }
+                        if code == 0 {
+                            fg = default_fg
+                            bold = false
+                            dim = false
+                        } else if code == 1 {
+                            bold = true
+                        } else if code == 2 {
+                            dim = true
+                        } else if code == 22 {
+                            bold = false
+                            dim = false
+                        } else if code == 39 {
+                            fg = default_fg
+                        } else if (code >= 30 && code <= 37) || (code >= 90 && code <= 97) {
+                            fg = sgr_color(code)
+                        }
+                    }
+                }
+                seg_start_col = col
+                continue
+            }
+
+            if b == '\r' {
+                i++
+                continue
+            }
+
+            if b == '\t' {
+                if seg.length == 0 : seg_start_col = col
+                let tab_spaces: uint = 4 - (col % 4)
+                let s: uint = 0
+                while s < tab_spaces {
+                    seg.write_byte(' ')
+                    col++
+                    s++
+                }
+                i++
+                continue
+            }
+
+            if seg.length == 0 : seg_start_col = col
+
+            // Copy UTF-8 character bytes and advance visual column by 1
+            if b < 0x80 {
+                seg.write_byte(b)
+                i++
+                col++
+            } else if (b & 0xe0) == 0xc0 && i + 1 < line.bytes {
+                seg.write_byte(b)
+                seg.write_byte(line[i + 1])
+                i += 2
+                col++
+            } else if (b & 0xf0) == 0xe0 && i + 2 < line.bytes {
+                seg.write_byte(b)
+                seg.write_byte(line[i + 1])
+                seg.write_byte(line[i + 2])
+                i += 3
+                col++
+            } else if (b & 0xf8) == 0xf0 && i + 3 < line.bytes {
+                seg.write_byte(b)
+                seg.write_byte(line[i + 1])
+                seg.write_byte(line[i + 2])
+                seg.write_byte(line[i + 3])
+                i += 4
+                col++
+            } else {
+                seg.write_byte(b)
+                i++
+                col++
+            }
+        }
+
+        if seg.length > 0 {
+            spans.append(AnsiSpan {
+                col: seg_start_col
+                text: seg.into_string()
+                fg: fg
+                bold: bold
+                dim: dim
+            })
+        }
+
+        rows.append(AnsiRow { spans: spans, width: col })
+        li++
+    }
+
+    return rows
+}
+
+fn render_terminal_svg(title: String, raw_ansi: String, min_cols: uint (78)) String {
+    let rows = parse_ansi_lines(raw_ansi)
+    let cols = min_cols
+    each rows as row {
+        if row.width + 2 > cols : cols = row.width + 2
+    }
+
+    let cell_w: uint = 16
+    let cell_h: uint = 32
+    let pad_x: uint = 28
+    let pad_top: uint = 64
+    let pad_bot: uint = 26
+    let content_w = cols * cell_w
+    let content_h = rows.length * cell_h
+    let total_w = content_w + pad_x * 2
+    let total_h = content_h + pad_top + pad_bot
+    let disp_w = (total_w * 9) / 16
+    let disp_h = (total_h * 9) / 16
+
+    let out = ByteBuffer.new(16384)
+    out.write("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ")
+    write_u(out, total_w)
+    out.write(" ")
+    write_u(out, total_h)
+    out.write("\" width=\"")
+    write_u(out, disp_w)
+    out.write("\" height=\"")
+    write_u(out, disp_h)
+    out.write("\" role=\"img\" aria-label=\"")
+    write_xml_escaped(out, title)
+    out.write("\">\n")
+
+    out.write("<style>\n")
+    out.write("  .t { font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', 'Cascadia Code', 'DejaVu Sans Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 26.5px; white-space: pre; }\n")
+    out.write("  .tb { font-weight: 700; }\n")
+    out.write("  .td { fill-opacity: 0.62; }\n")
+    out.write("  .chrome { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif; font-size: 20px; font-weight: 500; }\n")
+    out.write("</style>\n")
+
+    // Outer terminal window
+    out.write("<rect x=\"1\" y=\"1\" width=\"")
+    write_u(out, total_w - 2)
+    out.write("\" height=\"")
+    write_u(out, total_h - 2)
+    out.write("\" rx=\"18\" fill=\"#181825\" stroke=\"#313244\" stroke-width=\"2\"/>\n")
+
+    // Title bar chrome
+    out.write("<clipPath id=\"tbclip\"><rect x=\"2\" y=\"2\" width=\"")
+    write_u(out, total_w - 4)
+    out.write("\" height=\"46\" rx=\"17\"/></clipPath>\n")
+    out.write("<rect x=\"2\" y=\"2\" width=\"")
+    write_u(out, total_w - 4)
+    out.write("\" height=\"46\" fill=\"#11111b\" clip-path=\"url(#tbclip)\"/>\n")
+    out.write("<rect x=\"2\" y=\"30\" width=\"")
+    write_u(out, total_w - 4)
+    out.write("\" height=\"18\" fill=\"#11111b\"/>\n")
+    out.write("<line x1=\"2\" y1=\"48\" x2=\"")
+    write_u(out, total_w - 2)
+    out.write("\" y2=\"48\" stroke=\"#313244\" stroke-width=\"1.5\"/>\n")
+
+    // Window dots
+    out.write("<circle cx=\"30\" cy=\"25\" r=\"8\" fill=\"#f38ba8\"/>\n")
+    out.write("<circle cx=\"56\" cy=\"25\" r=\"8\" fill=\"#f9e2af\"/>\n")
+    out.write("<circle cx=\"82\" cy=\"25\" r=\"8\" fill=\"#a6e3a1\"/>\n")
+
+    // Centered window title
+    out.write("<text x=\"")
+    write_u(out, total_w / 2)
+    out.write("\" y=\"32\" text-anchor=\"middle\" fill=\"#9399b2\" class=\"chrome\">")
+    write_xml_escaped(out, title)
+    out.write("</text>\n")
+
+    // Terminal text lines
+    let ri: uint = 0
+    while ri < rows.length {
+        let row = rows.get(ri) ! break
+        let baseline = pad_top + ri * cell_h + 24
+        each row.spans as span {
+            let trimmed = span.text.trim(" ")
+            if trimmed.length == 0 : continue
+            out.write("<text x=\"")
+            write_u(out, pad_x + span.col * cell_w)
+            out.write("\" y=\"")
+            write_u(out, baseline)
+            out.write("\" fill=\"")
+            out.write(span.fg)
+            out.write("\" class=\"t")
+            if span.bold : out.write(" tb")
+            if span.dim : out.write(" td")
+            out.write("\" xml:space=\"preserve\">")
+            write_xml_escaped(out, span.text)
+            out.write("</text>\n")
+        }
+        ri++
+    }
+
+    out.write("</svg>\n")
+    return out.into_string()
+}

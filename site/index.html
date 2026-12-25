@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>valk-cli — Documentation &amp; Recipes</title>
+  <meta name="description" content="Pure-Valk command-line parser with subcommands, typed getters, auto-generated help, shell tab completion, and a zero-allocation tokenizer." />
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button class="menu-toggle" aria-label="Toggle sidebar">☰</button>
+        <a href="index.html" class="brand">
+          <span class="brand-mark">$_</span>
+          <span>valk-cli</span>
+          <span class="brand-ver">v0.4</span>
+        </a>
+      </div>
+      <nav class="topbar-nav">
+        <a href="index.html" class="active">Overview</a>
+        <a href="tutorial.html">Guide</a>
+        <a href="gallery.html">Recipes</a>
+        <a href="https://github.com/0xlorenz/valk-cli" class="hide-xs" target="_blank" rel="noopener">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar" aria-label="Documentation navigation">
+      <div class="nav-group">
+        <div class="nav-group-title">Start Here</div>
+        <a href="index.html" class="active">Overview &amp; Install</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Step-by-Step Guide</div>
+        <a href="tutorial.html#setup"><span class="step-n">0</span> Project Setup</a>
+        <a href="tutorial.html#step-1"><span class="step-n">1</span> Options, Flags &amp; Args</a>
+        <a href="tutorial.html#step-2"><span class="step-n">2</span> Subcommands &amp; Hooks</a>
+        <a href="tutorial.html#step-3"><span class="step-n">3</span> Help &amp; Friendly Errors</a>
+        <a href="tutorial.html#step-4"><span class="step-n">4</span> Shell Tab Completion</a>
+        <a href="tutorial.html#step-5"><span class="step-n">5</span> Tokenizer &amp; Streaming</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Recipes &amp; Reference</div>
+        <a href="gallery.html#options">Options, Flags &amp; Groups</a>
+        <a href="gallery.html#getters">Typed Getters &amp; Parsers</a>
+        <a href="gallery.html#env">Env Fallbacks &amp; Argfiles</a>
+        <a href="gallery.html#subcommands">Subcommands &amp; Hooks</a>
+        <a href="gallery.html#docs">Help, Man &amp; Markdown</a>
+        <a href="gallery.html#completion">Shell Tab Completion</a>
+        <a href="gallery.html#scanner">Zero-Alloc Scanner</a>
+        <a href="gallery.html#testing">Errors &amp; Testing</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Reference</div>
+        <a href="https://github.com/0xlorenz/valk-cli/blob/main/docs/api.md" target="_blank" rel="noopener">API Reference ↗</a>
+        <a href="https://github.com/0xlorenz/valk-cli" target="_blank" rel="noopener">GitHub Repo ↗</a>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="prose">
+        <div class="doc-head">
+          <div class="doc-kicker">GETTING STARTED</div>
+          <h1>valk-cli</h1>
+          <p>
+            Command-line parsing for Valk with options, flags, nested subcommands, environment fallbacks,
+            auto-generated help and docs, shell tab completion, and a zero-allocation tokenizer.
+          </p>
+          <div class="btn-row">
+            <a href="tutorial.html" class="btn btn-primary">Start the Step-by-Step Guide &rarr;</a>
+            <a href="gallery.html" class="btn btn-secondary">Browse Recipes &amp; Reference</a>
+          </div>
+        </div>
+
+        <section class="doc-section">
+          <div class="section-heading">
+            <h2>1. Install</h2>
+          </div>
+          <p>Requires Valk <code>0.12.0</code> or newer. Add <code>valk-cli</code> to your project with <code>vman</code>:</p>
+
+          <div class="cmd-row">
+            <span class="cmd-text"><span class="prompt">$</span>vman install github.com/0xlorenz/valk-cli</span>
+            <button type="button" class="copy-btn" data-copy="vman install github.com/0xlorenz/valk-cli">Copy</button>
+          </div>
+
+          <figure class="term-figure">
+            <div class="term-frame">
+              <img src="images/cli-help.svg" alt="Auto-generated colored help output for forge --help showing grouped commands, aliases, negatable flags, env prefixes, and examples" />
+            </div>
+            <figcaption class="term-caption">
+              <span>Real ANSI-colored <code>--help</code> output generated directly by <code>valk-cli</code>.</span>
+              <span>Click image to zoom</span>
+            </figcaption>
+          </figure>
+        </section>
+
+        <section class="doc-section">
+          <div class="section-heading">
+            <h2>2. Read in Order</h2>
+          </div>
+          <p>Everything in these docs is structured into two focused sections—plus the generated API reference:</p>
+
+          <div class="path-list">
+            <a href="tutorial.html" class="path-item">
+              <div>
+                <h3>Part 1 — Step-by-Step Guide</h3>
+                <p>Build a production-grade multi-subcommand CLI (<code>forge</code>) from scratch: options &amp; args, subcommands &amp; hooks, colored help &amp; typo errors, tab completion, and zero-alloc streaming.</p>
+              </div>
+              <span class="path-arrow">&rarr;</span>
+            </a>
+
+            <a href="gallery.html" class="path-item">
+              <div>
+                <h3>Part 2 — Recipes &amp; Reference Gallery</h3>
+                <p>Copyable recipes for option groups, durations/sizes/maps, env prefixes, <code>@file</code> argfiles, man/Markdown docs, completion scripts, <code>cli.Scanner</code>, and unit testing.</p>
+              </div>
+              <span class="path-arrow">&rarr;</span>
+            </a>
+
+            <a href="https://github.com/0xlorenz/valk-cli/blob/main/docs/api.md" class="path-item" target="_blank" rel="noopener">
+              <div>
+                <h3>Part 3 — Full API Reference</h3>
+                <p>Auto-generated signatures and doc comments for every class, enum, union, and function in <code>valk-cli</code>.</p>
+              </div>
+              <span class="path-arrow">↗</span>
+            </a>
+          </div>
+        </section>
+
+        <section class="doc-section">
+          <div class="section-heading">
+            <h2>3. Minimal Example</h2>
+          </div>
+          <p>Declare options, flags, and positional arguments on <code>app.root</code>, attach an <code>on_run</code> handler, and pass <code>args</code> to <code>app.run()</code>:</p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>main.valk</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">use cli
+
+fn main(args: Array[String]) {
+    let app = cli.App.new("greet", "Greet someone", "1.0.0")
+    app.root.option("times", "n", "How often to greet", "1")
+    app.root.flag("loud", "l", "Greet in capitals")
+    app.root.argument("name", "Who to greet", true)
+
+    app.root.on_run(fn(ctx: cli.Context) i32 !cli.Error {
+        let times = ctx.int("times", 1) !>
+        if times < 1 : throw .invalid_value("--times must be at least 1", ctx.command.path())
+        let i: int = 0
+        while i++ < times {
+            let line = "Hello " + ctx.arg("name") + "!"
+            println(ctx.flag("loud") ? line.upper() : line)
+        }
+        return 0
+    })
+
+    exit(app.run(args))
+}</code></pre>
+          </div>
+
+          <div class="note">
+            <strong>Exit codes handled automatically:</strong> <code>app.run(args)</code> returns your handler's exit code, <code>0</code> after <code>--help</code> or <code>--version</code>, and <code>2</code> on usage or validation errors.
+          </div>
+
+          <div class="page-pager">
+            <a href="tutorial.html" class="pager-link next">
+              <span class="pager-dir">Next &rarr;</span>
+              <span class="pager-title">Step-by-Step Guide</span>
+            </a>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>
