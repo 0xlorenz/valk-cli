@@ -16,7 +16,7 @@ vman install github.com/0xlorenz/valk-cli
 
 ## Quick start
 
-```rust
+```v
 use cli
 
 fn main(args: Array[String]) {
@@ -57,7 +57,7 @@ Want to build a full multi-subcommand CLI? Follow the **[Step-by-Step Guide](htt
 
 ## Testing without subprocesses
 
-```rust
+```v
 let ctx = app.parse(.{ "greet", "Ada", "-n", "2", "--loud" }) ! panic(E.message)
 assert(ctx.arg("name") == "Ada")
 assert(ctx.int("times", 1) == 2)
